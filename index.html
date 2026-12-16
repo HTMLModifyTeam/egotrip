@@ -33,11 +33,19 @@
       <button id="customToggle" class="custom-toggle" aria-expanded="false" aria-controls="customPanel">MENU <kbd>E</kbd></button>
       <div id="customPanel" class="custom-panel" hidden>
         <button id="bandCrazy" class="pill custom-action crazy-action" aria-label="Make Band Crazy">Make Band Crazy</button>
+        <button id="playerToggle" class="pill custom-action player-action" aria-pressed="false">Player OFF</button>
         <button id="fight" class="pill custom-action" aria-label="Fight People">Fight People</button>
         <button id="meteor" class="pill custom-action meteor-action" aria-label="Summon meteor">Meteor</button>
         <button id="smellyPerson" class="pill custom-action smelly-action" aria-label="Bring in a smelly person">Smelly Person</button>
         <button id="bartenderRiot" class="pill custom-action riot-action" aria-label="Bartender throws bottles and the crowd fights back">Bartender Riot</button>
+        <button id="megaphone" class="pill custom-action megaphone-action" aria-label="Pick up and blow a megaphone">Megaphone</button>
       </div>
+    </div>
+    <div id="playerPad" class="player-pad" aria-label="Player movement" hidden>
+      <button type="button" data-player-dir="forward" aria-label="Move forward">▲</button>
+      <button type="button" data-player-dir="left" aria-label="Move left">◀</button>
+      <button type="button" data-player-dir="back" aria-label="Move backward">▼</button>
+      <button type="button" data-player-dir="right" aria-label="Move right">▶</button>
     </div>
     <button id="pause" aria-label="멈춤"><i></i><i></i></button>
     <button id="nextSong" aria-label="다음 곡으로 넘기기">다음 곡<svg viewBox="0 0 16 16" aria-hidden="true">

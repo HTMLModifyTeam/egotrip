@@ -1,29 +1,27 @@
 import * as THREE from 'three';
-import { NOW } from '../data/data.js';
+import BaseScene from './BaseScene.js';
 import { Person } from '../objects/person.js';
 import { smooth01, lerp, lerpAngle, clamp01 } from '../utils/Math.js';
 
-export default class SmellyScene {
+export default class SmellyScene extends BaseScene {
   static T = Object.freeze({
-    arrive: 1.55,      // victim finishes walking in
-    angerStart: 1.2,   // crowd turns angry
-    scareStart: 1.45,  // victim screams
+    arrive: 1.55,
+    angerStart: 1.2,
+    scareStart: 1.45,
     leanStart: 2.1,
     brawlStart: 2.05,
-    stone: 5.2,        // victim turns to stone
-    brawlEnd: 5.25,    // crowd calms down
-    grabStart: 5.7,    // two bar-goers walk up to the statue
+    stone: 5.2,
+    brawlEnd: 5.25,
+    grabStart: 5.7,
     grabDur: 0.55,
-    carryStart: 6.35,  // statue is lifted and carried to the door
-    throwAt: 7.5,      // statue is released
-    flightDur: 0.9,    // time in the air
-    returnDur: 1.35,   // crowd walks back to its spots
+    carryStart: 6.35,
+    throwAt: 7.5,
+    flightDur: 0.9,
+    returnDur: 1.35,
     end: 9.4
   });
   static START = new THREE.Vector3(4.8, 0, -4.15);
   static TARGET = new THREE.Vector3(1.05, 0, -3.35);
-  // Door the statue is carried to, and the spot outside where it lands.
-  // Adjust these two to match your bar layout.
   static DOOR = new THREE.Vector3(4.2, 0, -4.15);
   static EXIT = new THREE.Vector3(7.6, 0, -4.6);
   static CARRY_HEIGHT = 0.55;
@@ -35,71 +33,50 @@ export default class SmellyScene {
   static STONE_EMISSIVE = '#343839';
 
   constructor(o) {
-    this.on = false;
-    this.t0 = 0;
+    super();
     this.person = null;
     this.personFace = '';
     this.converted = false;
     this.target = SmellyScene.TARGET.clone();
     this.crowdStarts = [];
-    this.carriers = [];      // crowd indices that carry the statue out
+    this.carriers = [];
     this.smoke = [];
     this.smokeGeo = null;
     this.sparks = [];
     this.sparkGeo = null;
     this.statue = { pos: new THREE.Vector3(), rx: 0, ry: Math.PI * 0.7, rz: 0, carry: 0 };
 
-    Object.assign(this, {
-      UI: null,
-      SC: null,
-      CROWD: null,
-      randomLook: () => null,
-    }, o)
+    this.inject({ randomLook: () => null }, o);
   }
 
-  // ---------- lifecycle ----------
-
-  start() {
-    if (this.on || !this.UI.playing) return;
-
-    // Clear leftovers from a previous run (old statue, smoke).
+  onStart() {
     this.disposePerson();
     this.clearSmoke();
 
     this.person = this.#createPerson();
-    this.on = true;
-    this.t0 = NOW.t;
     this.converted = false;
     this.personFace = '';
     this.target.copy(SmellyScene.TARGET);
 
-    this.crowdStarts = this.CROWD.list.map(m => ({
-      pos: m.p.root.position.clone(),
-      yaw: m.p.root.rotation.y
-    }));
+    this.crowdStarts = this.snapshotCrowd();
     this.#pickCarriers();
     this.#createSmoke();
 
-    this.UI.el.customMenu.style.display = 'none';
+    this.setMenu(false);
 
-    for (const m of this.CROWD.list) {
-      m.act = null;
-      m.pending = null;
-      m.smellyFace = '';
-    }
+    this.resetCrowdActions();
+    for (const m of this.CROWD.list) m.smellyFace = '';
   }
 
-  /** Ends the scene. The statue stays (outside) until the next start(). */
-  end() {
-    this.on = false;
+  onEnd() {
     this.clearSmoke();
     this.personFace = '';
     this.converted = false;
     for (const m of this.CROWD.list) m.smellyFace = '';
-    if (this.UI.playing) this.UI.el.customMenu.style.display = 'flex';
+    this.restoreMenu();
   }
 
-  update(dt, t, beat) {
+  onUpdate(dt, t, beat) {
     const p = this.person;
     if (!p) {
       this.on = false;
@@ -107,10 +84,9 @@ export default class SmellyScene {
     }
 
     const T = SmellyScene.T;
-    const age = t - this.t0;
-    const step = Math.min(dt, 0.1);
+    const age = this.elapsed(t);
+    const step = this.clampStep(dt);
     const brawl = age >= T.brawlStart && age < T.brawlEnd;
-    // Smooth 0..1 fight intensity: ramps in fast, fades out just before the stone moment.
     const k = smooth01((age - T.brawlStart) / 0.35) * (1 - smooth01((age - (T.brawlEnd - 0.4)) / 0.4));
 
     this.#updateStatuePose(age);
@@ -121,8 +97,6 @@ export default class SmellyScene {
 
     if (age > T.end) this.end();
   }
-
-  // ---------- victim ----------
 
   #createPerson() {
     const look = this.randomLook(82731);
@@ -147,7 +121,6 @@ export default class SmellyScene {
     const arrive = smooth01(age / T.arrive);
 
     if (age < T.stone) {
-      // Walk in, then get shoved around by the mob.
       const shakeX = Math.sin(t * 17) * 0.07 * k + Math.sin(t * 7.3) * 0.05 * k;
       const shakeZ = Math.cos(t * 13) * 0.06 * k;
       p.root.position.set(lerp(S.x, target.x, arrive) + shakeX, 0, lerp(S.z, target.z, arrive) + shakeZ);
@@ -168,7 +141,7 @@ export default class SmellyScene {
     }
 
     if (age >= T.stone) {
-      this.stone(p);   // guards itself
+      this.stone(p);
       const s = this.statue;
       p.root.position.copy(s.pos);
       p.root.rotation.set(s.rx, s.ry, s.rz);
@@ -179,13 +152,12 @@ export default class SmellyScene {
     p.update(step, t, beat);
   }
 
-  /** Turns a person to stone. Safe to call repeatedly, and for any person. */
   stone(p) {
     if (p.root.userData.stoned) return;
     p.root.userData.stoned = true;
     this.converted = true;
 
-    const cache = new Map();   // source material -> stone clone
+    const cache = new Map();
     const stoneMats = [];
     const toStone = mat => {
       let m = cache.get(mat);
@@ -213,11 +185,10 @@ export default class SmellyScene {
     if (!p) return;
     this.SC.scene.remove(p.root);
     p.root.userData.stoneMats?.forEach(m => m.dispose());
-    p.dispose?.();   // only if Person defines it
+    p.dispose?.();
     this.person = null;
   }
 
-  /** Computes where the statue is at this age (stationary, carried, flying, landed). */
   #updateStatuePose(age) {
     const T = SmellyScene.T, S = this.statue, target = this.target;
     const door = SmellyScene.DOOR, exit = SmellyScene.EXIT, H = SmellyScene.CARRY_HEIGHT;
@@ -229,7 +200,6 @@ export default class SmellyScene {
     if (age < T.carryStart) return;
 
     if (age < T.throwAt) {
-      // Carried: lifted, tilted, and moved toward the door with a walking bob.
       const lift = smooth01((age - T.carryStart) / 0.35);
       const move = smooth01((age - T.carryStart) / (T.throwAt - T.carryStart));
       S.pos.set(lerp(target.x, door.x, move), lift * H + Math.abs(Math.sin(age * 9)) * 0.06 * lift, lerp(target.z, door.z, move));
@@ -239,7 +209,6 @@ export default class SmellyScene {
       return;
     }
 
-    // Thrown: arcs through the door, tumbles, lands and bounces once.
     const f = clamp01((age - T.throwAt) / T.flightDur);
     S.pos.set(lerp(door.x, exit.x, f), lerp(H, 0.28, f) + Math.sin(f * Math.PI) * 1.4, lerp(door.z, exit.z, f));
     S.rx = lerp(0, Math.PI / 2, f) + Math.sin(f * Math.PI) * 2.4;
@@ -260,22 +229,18 @@ export default class SmellyScene {
       .map(c => c.i);
   }
 
-  /** Position where carrier `side` (-1 or +1) stands next to the statue's current pose. */
   #carrierAnchor(side, out) {
     const target = this.target, door = SmellyScene.DOOR;
     const dx = door.x - target.x, dz = door.z - target.z;
     const d = Math.hypot(dx, dz) || 1;
     const px = -dz / d, pz = dx / d;
     const s = this.statue;
-    // While in flight the statue is gone, so freeze the anchor at the door.
     const bx = s.carry > 0 || this.#age < SmellyScene.T.carryStart ? s.pos.x : door.x;
     const bz = s.carry > 0 || this.#age < SmellyScene.T.carryStart ? s.pos.z : door.z;
     return out.set(bx + px * side * 0.55, 0, bz + pz * side * 0.55);
   }
 
   #age = 0;
-
-  // ---------- crowd ----------
 
   #updateCrowd(age, t, beat, step, k) {
     const T = SmellyScene.T, target = this.target, statue = this.statue;
@@ -294,13 +259,11 @@ export default class SmellyScene {
       const carrierIdx = this.carriers.indexOf(i);
       const isCarrier = carrierIdx !== -1 && age >= T.grabStart;
 
-      // --- base position + fight motion ---
       const dx = target.x - start.pos.x, dz = target.z - start.pos.z;
       const d = Math.hypot(dx, dz) || 1;
-      const ux = dx / d, uz = dz / d;           // toward the victim
-      const px = -uz, pz = ux;                  // sideways (circling)
+      const ux = dx / d, uz = dz / d;
+      const px = -uz, pz = ux;
 
-      // Each fighter swings on their own rhythm: wind up, then lunge in.
       const cyc = t * 6.5 + m.phase0 * 2.1;
       const strike = Math.pow(Math.max(0, Math.sin(cyc)), 2);
       const lunge = k * (0.18 + strike * 0.45);
@@ -317,7 +280,6 @@ export default class SmellyScene {
         const back = smooth01((age - T.throwAt) / T.returnDur);
 
         this.#carrierAnchor(side, anchor);
-        // Before carry starts, the anchor sits beside the stationary statue.
         let ax = anchor.x, az = anchor.z;
         x = lerp(x, ax, g);
         z = lerp(z, az, g);
@@ -334,7 +296,6 @@ export default class SmellyScene {
 
         SmellyScene.#resetPose(q.c);
         q.c.look.set(statue.pos.x, 1.0, statue.pos.z);
-        // Heave: lean into the load, strain with each step, big swing back at the throw.
         const swing = age >= T.throwAt - 0.25 && age < T.throwAt + 0.2 ? Math.sin(((age - (T.throwAt - 0.25)) / 0.45) * Math.PI) : 0;
         q.c.lean = carrying ? 0.28 + Math.sin(t * 9) * 0.05 : swing * 0.5;
         q.c.side = carrying ? side * -0.1 : 0;
@@ -352,7 +313,6 @@ export default class SmellyScene {
         q.root.rotation.y = lerpAngle(start.yaw, faceYaw, anger * (1 - returnK));
 
         SmellyScene.#resetPose(q.c);
-        // Fighters watch the victim; afterwards they watch the statue go out the door.
         const watchX = age < T.brawlEnd ? target.x : statue.pos.x;
         const watchY = age < T.brawlEnd ? 1.25 : statue.pos.y + 1.0;
         const watchZ = age < T.brawlEnd ? target.z : statue.pos.z;
@@ -375,10 +335,7 @@ export default class SmellyScene {
     }
   }
 
-  // ---------- smoke + hit sparks ----------
-
   #createSmoke() {
-    // One shared geometry; one material per puff because opacity differs.
     this.smokeGeo = new THREE.SphereGeometry(0.24, 9, 7);
     for (let i = 0; i < SmellyScene.PUFFS; i++) {
       const puff = new THREE.Mesh(this.smokeGeo, new THREE.MeshBasicMaterial({ color: '#8a8580', transparent: true, opacity: 0, depthWrite: false }));
@@ -387,7 +344,6 @@ export default class SmellyScene {
       this.smoke.push(puff);
     }
 
-    // Small bright "impact" bursts that flash around the victim.
     this.sparkGeo = new THREE.SphereGeometry(0.07, 6, 5);
     for (let i = 0; i < SmellyScene.SPARKS; i++) {
       const s = new THREE.Mesh(this.sparkGeo, new THREE.MeshBasicMaterial({ color: '#fff2a8', transparent: true, opacity: 0, depthWrite: false }));
@@ -424,7 +380,6 @@ export default class SmellyScene {
 
       const cycle = (age + i * 0.11) / SmellyScene.SPARK_PERIOD;
       const n = Math.floor(cycle), phase = cycle - n;
-      // Deterministic pseudo-random spot per burst, so each hit lands somewhere new.
       const r1 = Math.sin(n * 12.9898 + i * 78.233) * 43758.5453; const a = (r1 - Math.floor(r1)) * Math.PI * 2;
       const r2 = Math.sin(n * 39.346 + i * 11.135) * 24634.6345; const h = r2 - Math.floor(r2);
 
@@ -437,24 +392,13 @@ export default class SmellyScene {
   }
 
   clearSmoke() {
-    for (const o of this.smoke) {
-      this.SC.scene.remove(o);
-      o.material.dispose();
-    }
+    this.discard([...this.smoke, ...this.sparks]);
     this.smoke.length = 0;
-    this.smokeGeo?.dispose();
-    this.smokeGeo = null;
-
-    for (const o of this.sparks) {
-      this.SC.scene.remove(o);
-      o.material.dispose();
-    }
     this.sparks.length = 0;
-    this.sparkGeo?.dispose();
+    this.smokeGeo = null;
     this.sparkGeo = null;
   }
 
-  // ---------- helpers ----------
   static #resetPose(c) {
     c.stand = 1; c.groove = 0; c.bounce = 0; c.jump = 0;
     c.kneel = 0; c.slump = 0;

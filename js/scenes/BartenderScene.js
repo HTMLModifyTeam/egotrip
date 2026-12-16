@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { NOW } from '../data/data.js';
+import BaseScene from './BaseScene.js';
 import { clamp, smooth01, lerp, lerpAngle } from '../utils/Math.js';
 import { pick } from '../utils/Random.js';
 import { V3 } from '../utils/Vector.js';
@@ -16,7 +16,6 @@ const RIOT = Object.freeze({
   CHARGE_TIME: 0.7,
   RETURN_TIME: 1.2,
   END: 8.5,
-  MAX_DT: 0.1,
   NEXT_SCENE_DELAY: 8,
   PUNCH_RATE: 3.4,
   HIT_TIME: 0.55,
@@ -25,12 +24,11 @@ const RIOT = Object.freeze({
   TURN_SPEED: 12
 });
 
-export default class BartenderScene {
+export default class BartenderScene extends BaseScene {
   #assets = null;
 
   constructor(o) {
-    this.on = false;
-    this.t0 = 0;
+    super();
     this.yaw = 0;
     this.bottles = [];
     this.shards = [];
@@ -40,11 +38,7 @@ export default class BartenderScene {
     this.bartenderYaw = 0;
     this.props = null;
 
-    Object.assign(this, {
-      SC: null,
-      UI: null,
-      CROWD: null
-    }, o);
+    this.inject({}, o);
   }
 
   #getAssets() {
@@ -138,12 +132,12 @@ export default class BartenderScene {
     this.#disposeAssets();
   }
 
-  start() {
-    const bartender = this.CROWD.bartender;
-    if (!bartender || this.on || !this.UI.playing) return;
+  canStart() {
+    return super.canStart() && Boolean(this.CROWD.bartender);
+  }
 
-    this.on = true;
-    this.t0 = NOW.t;
+  onStart() {
+    const bartender = this.CROWD.bartender;
     this.bottles.length = 0;
     this.shards.length = 0;
     this.victims.length = 0;
@@ -158,19 +152,14 @@ export default class BartenderScene {
     bartender.dropAt = 0;
     bartender.act = null;
 
-    this.crowdStarts = this.CROWD.list.map(m => ({
-      pos: m.p.root.position.clone(),
-      yaw: m.p.root.rotation.y,
-      visible: m.p.root.visible
-    }));
+    this.crowdStarts = this.snapshotCrowd();
+    this.resetCrowdActions();
     for (const m of this.CROWD.list) {
-      m.act = null;
-      m.pending = null;
       m.riotFace = '';
       m.riotHit = -Infinity;
     }
 
-    this.UI.el.customMenu.style.display = 'none';
+    this.setMenu(false);
   }
 
   #activeThrow(age) {
@@ -358,7 +347,7 @@ export default class BartenderScene {
       p.rest('L');
     }
 
-    p.update(Math.min(dt, RIOT.MAX_DT), t, beat);
+    p.update(this.clampStep(dt), t, beat);
   }
 
   #updateCrowdMember(m, start, i, age, dt, t, beat) {
@@ -431,14 +420,16 @@ export default class BartenderScene {
       m.riotFace = 'return';
     }
 
-    q.update(Math.min(dt, RIOT.MAX_DT), t, beat);
+    q.update(this.clampStep(dt), t, beat);
     if (back) q.root.rotation.y = lerpAngle(q.root.rotation.y, start.yaw, back);
     q.root.rotation.z *= 1 - back;
   }
 
-  #finish(bartender, t) {
-    this.on = false;
+  onEnd(t) {
+    const bartender = this.CROWD.bartender;
+    if (!this.on) return;
     this.#clearBottles();
+    if (!bartender) return;
     if (this.props) {
       bartender.props.cup.visible = this.props.cup;
       bartender.props.cloth.visible = this.props.cloth;
@@ -446,19 +437,18 @@ export default class BartenderScene {
     bartender.act = null;
     bartender.pending = null;
     bartender.nextScene = t + RIOT.NEXT_SCENE_DELAY;
-    if (this.UI.playing) this.UI.el.customMenu.style.display = 'flex';
+    this.restoreMenu();
   }
 
-  update(dt, t, beat) {
+  onUpdate(dt, t, beat) {
     const bartender = this.CROWD.bartender;
     const p = bartender?.p;
     if (!p) {
-      this.on = false;
-      this.#clearBottles();
+      this.end(t);
       return;
     }
 
-    const age = t - this.t0;
+    const age = this.elapsed(t);
     this.#planThrows(age);
     this.#updateBartender(p, age, dt, t, beat);
     this.#spawnBottles(age);
@@ -470,6 +460,6 @@ export default class BartenderScene {
       if (m.p.root.visible && start) this.#updateCrowdMember(m, start, i, age, dt, t, beat);
     });
 
-    if (age > RIOT.END) this.#finish(bartender, t);
+    if (age > RIOT.END) this.end(t);
   }
 }

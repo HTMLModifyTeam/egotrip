@@ -9,6 +9,7 @@
   --plum: #7b3fb0;
   --fd: "Hahmlet", "Noto Serif KR", serif;
   --ft: "IBM Plex Sans KR", "Noto Sans KR", sans-serif;
+  --lift: 0 0 0 3px var(--ink), 0 4px 0 3px rgba(34, 26, 43, .3);
   --sat: env(safe-area-inset-top, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
   --sal: env(safe-area-inset-left, 0px);
@@ -217,7 +218,7 @@ button {
   border-radius: 50%;
   border: none;
   background: var(--paper);
-  box-shadow: 0 0 0 3px var(--ink), 0 4px 0 3px rgba(34, 26, 43, .3);
+  box-shadow: var(--lift);
   display: none;
   align-items: center;
   justify-content: center;
@@ -235,7 +236,7 @@ button {
   border: 0;
   border-radius: 999px;
   background: var(--paper);
-  box-shadow: 0 0 0 3px var(--ink), 0 4px 0 3px rgba(34, 26, 43, .3);
+  box-shadow: var(--lift);
   display: none;
   align-items: center;
   gap: 7px;
@@ -270,7 +271,7 @@ button {
   display: inline-flex;
   border-radius: 999px;
   background: var(--paper);
-  box-shadow: 0 0 0 3px var(--ink), 0 4px 0 3px rgba(34, 26, 43, .3);
+  box-shadow: var(--lift);
   padding: 3px;
   gap: 2px
 }
@@ -280,6 +281,7 @@ button {
   border-radius: 999px;
   background: transparent;
   font: 700 14px var(--ft);
+  min-height: 40px;
   padding: 7px 13px;
   cursor: pointer;
   white-space: nowrap
@@ -331,7 +333,7 @@ button {
   border: 0;
   border-radius: 999px;
   background: var(--paper);
-  box-shadow: 0 0 0 3px var(--ink), 0 4px 0 3px rgba(34, 26, 43, .3);
+  box-shadow: var(--lift);
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -405,6 +407,20 @@ button {
   justify-content: center;
 }
 
+.smelly-action {
+  color: var(--paper);
+  background: #82913e;
+  font-weight: 900;
+  justify-content: center;
+}
+
+.riot-action {
+  color: var(--paper);
+  background: #b52f35;
+  font-weight: 900;
+  justify-content: center;
+}
+
 .game-over-card {
   text-align: center;
   background: var(--paper);
@@ -444,6 +460,7 @@ button {
 .custom-toggle {
   border: 2.5px solid var(--ink);
   border-radius: 999px;
+  min-height: 44px;
   padding: 9px 13px;
   color: var(--ink);
   background: var(--paper);
@@ -483,6 +500,64 @@ button {
   width: 100%;
   margin: 0;
   cursor: pointer;
+}
+
+.player-action[aria-pressed="true"] {
+  color: var(--paper);
+  background: var(--teal);
+}
+
+.player-pad {
+  position: fixed;
+  left: calc(16px + var(--sal));
+  bottom: calc(18px + var(--sab));
+  z-index: 6;
+  display: grid;
+  grid-template-columns: repeat(3, 48px);
+  grid-template-rows: repeat(2, 48px);
+  gap: 7px;
+  touch-action: none;
+}
+
+.player-pad[hidden] {
+  display: none;
+}
+
+.player-pad button {
+  grid-row: 1;
+  width: 48px;
+  height: 48px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: rgba(255, 250, 240, .88);
+  box-shadow: 0 3px 0 rgba(34, 26, 43, .25);
+  font-size: 18px;
+  font-weight: 900;
+  touch-action: none;
+}
+
+.player-pad button[data-player-dir="forward"] {
+  grid-column: 2;
+}
+
+.player-pad button[data-player-dir="left"] {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.player-pad button[data-player-dir="back"] {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.player-pad button[data-player-dir="right"] {
+  grid-column: 3;
+  grid-row: 2;
+}
+
+.player-pad button:active {
+  transform: translateY(2px);
+  background: var(--mustard);
 }
 
 /* ---------- 덮개 화면 ---------- */
@@ -690,7 +765,7 @@ button {
   cursor: pointer
 }
 
-.big:active {
+.big:not(:disabled):active {
   transform: translateY(3px);
   box-shadow: 0 0 0 3px var(--ink), 0 3px 0 3px rgba(34, 26, 43, .3)
 }
@@ -715,7 +790,7 @@ button {
 .credit {
   margin: 12px 0 0;
   font: 400 11px/1.4 var(--ft);
-  color: #8a8496
+  color: #6b6578
 }
 
 /* ---------- 필살기: 트럼펫 두 대 ---------- */
@@ -903,9 +978,7 @@ button {
     width: 84px;
     height: 84px
   }
-}
 
-@media (min-aspect-ratio:1/1) {
   #autoMode {
     left: calc(68px + var(--sal));
     right: auto;
@@ -933,20 +1006,6 @@ button {
     top: calc(10px + var(--sat))
   }
 }
-.smelly-action {
-  color: var(--paper);
-  background: #82913e;
-  font-weight: 900;
-  justify-content: center;
-}
-
-.riot-action {
-  color: var(--paper);
-  background: #b52f35;
-  font-weight: 900;
-  justify-content: center;
-}
-
 @media (max-width: 600px) and (orientation: portrait) {
   .custom-menu {
     left: calc(10px + var(--sal));
@@ -958,5 +1017,54 @@ button {
     max-height: calc(100dvh - 200px - var(--sat) - var(--sab));
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .player-pad {
+    display: none !important;
+  }
+}
+
+/* ---------- 누름·마우스·키보드 반응 ---------- */
+button:focus-visible {
+  outline: 3px solid var(--cobalt);
+  outline-offset: 6px
+}
+
+#pause:active,
+.custom-toggle:active,
+.small:active {
+  transform: translateY(2px)
+}
+
+@media (hover: hover) {
+  button:not(:disabled):hover {
+    filter: brightness(1.05)
+  }
+}
+
+/* ---------- 움직임 줄이기 설정 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  #start:not(:disabled),
+  #special.ready,
+  #special.ready .spark,
+  #stem.hint #stemBody,
+  #stem.hint #ribbon::before {
+    animation: none
+  }
+
+  /* 깜빡임 대신 고정 표시로 안내 유지 */
+  #stem.hint #ribbon::before {
+    opacity: .5
+  }
+
+  #special.ready {
+    box-shadow: 0 0 0 3.5px var(--ink), 0 7px 0 3.5px rgba(34, 26, 43, .32), 0 0 28px 12px rgba(255, 191, 46, .95)
+  }
+
+  /* animationend 이벤트는 유지 */
+  #special.nope {
+    animation-duration: .01ms
   }
 }

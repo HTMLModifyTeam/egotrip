@@ -1,28 +1,27 @@
 import * as THREE from 'three';
+import { clamp01, lerpAngle, smooth01 } from '../utils/Math.js';
 import { rand } from '../utils/Random.js';
-import { smooth01, lerpAngle, clamp01 } from '../utils/Math.js';
 import { V3 } from '../utils/Vector.js';
-import { NOW } from '../data/data.js';
+import BaseScene from './BaseScene.js';
 
-// Overshooting ease for the hand entrance (0..1 in, slightly >1 mid-way, ends at 1)
 const easeOutBack = (x) => {
   const c1 = 1.70158, c3 = c1 + 1;
   const u = Math.min(1, Math.max(0, x)) - 1;
   return 1 + c3 * u * u * u + c1 * u * u;
 };
 
-export default class FightScene {
+export default class FightScene extends BaseScene {
   static T = Object.freeze({
-    handEnter: 0.5,    // hand slides in (with a little overshoot)
-    handExit: 1.0,     // hand starts dropping
+    handEnter: 0.5,
+    handExit: 1.0,
     handExitDur: 0.35,
-    shock: 1.05,       // crowd frozen in disbelief (first reactors turn angry here)
-    rushDur: 2.1,      // crowd charges the player
+    shock: 1.05,
+    rushDur: 2.1,
     gameOver: 5.0,
     booEvery: 1.5,
-    shock_face_fade: 1.15,   // seconds for the initial jaw-drop to ease in
-    recoilDur: 0.25,         // how fast the crowd flinches back
-    recoilDist: 0.14         // how far they flinch
+    shock_face_fade: 1.15,
+    recoilDur: 0.25,
+    recoilDist: 0.14
   });
   static HAND_DIST = 0.62;
   static HAND_SCALE = 0.78;
@@ -30,24 +29,20 @@ export default class FightScene {
   static SLEEVE = '#d23b4f';
   static CUFF = '#fff6e6';
 
-  #target = new THREE.Vector3();   // scratch, reused every frame
-  #base = new THREE.Vector3();     // scratch: start position + recoil
+  #target = new THREE.Vector3();
+  #base = new THREE.Vector3();
 
   constructor(o) {
-    this.on = false;
-    this.t0 = 0;
+    super();
     this.fall = 0;
     this.booUntil = 0;
     this.gameOver = false;
     this.hand = null;
-    this.ballGeo = null;   // shared unit sphere for knuckles and tips
+    this.ballGeo = null;
 
-    Object.assign(this, {
-      CROWD: null,
+    this.inject({
       ME: null,
-      UI: null,
       AE: null,
-      SC: null,
       BAND: null,
       VOWEL: null,
       stare: (m, dur, face = 'awe', turn = 1) => null,
@@ -59,21 +54,16 @@ export default class FightScene {
     }, o);
   }
 
-  // ---------- lifecycle ----------
-
-  /** Call from your existing fight-start code, right after setting `on` and `t0`. */
   reset() {
     this.gameOver = false;
     this.booUntil = 0;
     for (const m of this.CROWD.list) {
-      m.fightStart = null;   // otherwise the 2nd fight lerps from the 1st fight's positions
+      m.fightStart = null;
       m.fightFace = '';
       m.fightDelay = null;
     }
-    document.getElementById('gameOver')?.classList.add('hide');
+    this.hideGameOver();
   }
-
-  // ---------- first-person hand ----------
 
   setupHand() {
     this.disposeHand();
@@ -96,17 +86,14 @@ export default class FightScene {
     };
     const seg = (a, b, r = 0.018, mat = skin) => g.add(this.capsuleBetween(V3(...a), V3(...b), r, mat));
 
-    // Sleeve, cuff, palm
     seg([0.10, -0.31, 0.02], [-0.015, -0.07, 0.015], 0.047, sleeve);
     seg([0.015, -0.11, 0.005], [-0.01, -0.055, 0.005], 0.045, cuff);
     ball(0, 0.005, 0, 0.087, 0.105, 0.035);
 
-    // Middle finger stays raised
     seg([-0.008, 0.066, -0.002], [-0.009, 0.15, -0.012], 0.021);
     seg([-0.009, 0.15, -0.012], [-0.01, 0.245, -0.02], 0.018);
     ball(-0.01, 0.244, -0.02, 0.018, 0.02, 0.017);
 
-    // Other three fingers curled
     for (const x of [-0.052, 0.032, 0.061]) {
       const y = x > 0.05 ? 0.045 : 0.055;
       seg([x, y, -0.002], [x * 1.02, y - 0.035, -0.025], 0.017);
@@ -114,17 +101,15 @@ export default class FightScene {
       ball(x * 0.72, y - 0.052, -0.035, 0.016, 0.016, 0.014);
     }
 
-    // Thumb
     seg([0.069, -0.005, -0.002], [0.078, 0.038, -0.025], 0.021);
     seg([0.078, 0.038, -0.025], [0.031, 0.029, -0.045], 0.019);
     ball(0.031, 0.029, -0.045, 0.019, 0.018, 0.014);
 
     this.SC.vmScene.add(g);
-    this.hand = this.ME.fightHand = g;   // keep the old reference for other code
+    this.hand = this.ME.fightHand = g;
     return g;
   }
 
-  /** Call from updateMe(). Handles both the fight and non-fight cases. */
   updateHand(t) {
     const g = this.hand;
     if (!g) return;
@@ -134,13 +119,13 @@ export default class FightScene {
     }
 
     const T = FightScene.T, d = FightScene.HAND_DIST;
-    const age = Math.max(0, t - this.t0);
+    const age = Math.max(0, this.elapsed(t));
     const hy = Math.tan(this.SC.vmCam.fov * Math.PI / 360) * d;
     const hx = hy * this.SC.vmCam.aspect;
     const enterLin = clamp01(age / T.handEnter);
-    const enter = easeOutBack(enterLin);                       // overshoots, then settles
+    const enter = easeOutBack(enterLin);
     const exitLin = smooth01((age - T.handExit) / T.handExitDur);
-    const exit = exitLin * exitLin;                            // accelerates downward, like it's dropped
+    const exit = exitLin * exitLin;
 
     this.ME.hold.visible = false;
     if (this.ME.hold2) this.ME.hold2.visible = false;
@@ -149,56 +134,39 @@ export default class FightScene {
     g.visible = exitLin < 1;
     if (!g.visible) return;
 
-    // Life while it's up: a taunting wobble that grows once the hand has arrived
     const settle = enterLin * (1 - exitLin);
     const wob = Math.sin(age * 11) * 0.04 * settle;
     const bob = Math.sin(age * 7.5) * hy * 0.012 * settle;
 
-    g.position.set(
-      hx * 0.22 + (1 - enter) * hx * 0.75 + wob * 0.15,
-      -hy * 0.02 - (1 - enter) * hy * 1.1 - exit * hy * 1.1 + bob,
-      -d
-    );
-    // Tilts up as it thrusts in, wobbles while held, tips over as it drops
+    g.position.set(hx * 0.22 + (1 - enter) * hx * 0.75 + wob * 0.15, -hy * 0.02 - (1 - enter) * hy * 1.1 - exit * hy * 1.1 + bob, -d);
     g.rotation.set(-(1 - enterLin) * 0.35 + exit * 0.4, wob * 0.5, -0.16 + wob);
   }
 
   disposeHand() {
     const g = this.hand;
     if (!g) return;
-    this.SC.vmScene.remove(g);
-    const geos = new Set();   // capsules own their geometry; knuckles share one
-    g.traverse(o => { if (o.isMesh) geos.add(o.geometry); });
-    geos.forEach(geo => geo.dispose());
-    // Materials come from toonMat. Dispose them here only if toonMat doesn't cache.
+    this.discard([g], false);
     this.hand = this.ME.fightHand = null;
     this.ballGeo = null;
   }
 
-  // ---------- crowd ----------
-
-  /** Gives each crowd member its own reaction timing and a spot to charge to. */
   #prep(m, start) {
     const me = this.CROWD.me;
     const dx = start.x - me.x, dz = start.z - me.z;
     const dist = Math.hypot(dx, dz) || 1;
-    // Those closest (and the most hot-headed) snap first, so anger ripples outward
-    const wild = m.wild ?? 0.5;   // guard: NaN here would freeze the whole reaction
+    const wild = m.wild ?? 0.5;
     m.fightDelay = Math.min(0.4, dist * 0.03) + (1 - wild) * 0.25;
     m.fightAwayX = dx / dist;
     m.fightAwayZ = dz / dist;
-    // Each member charges in from their own side and stops at their own distance,
-    // so the crowd surrounds the player instead of stacking on a single point
     m.fightAngle = Math.atan2(dx, dz) + (wild - 0.5) * 0.6;
     m.fightRadius = 0.55 + wild * 0.9;
   }
 
-  /** Call from CROWDUpdate() when FIGHT.on, then return. */
   updateCrowd(dt, t, beat) {
     const T = FightScene.T;
     const me = this.CROWD.me;
-    const age = t - this.t0;
-    const step = Math.min(dt, 0.1);
+    const age = this.elapsed(t);
+    const step = this.clampStep(dt);
     const turnK = Math.min(1, dt * 2);
     const recoil = T.recoilDist * smooth01(age / T.recoilDur);
 
@@ -209,12 +177,11 @@ export default class FightScene {
       const start = m.fightStart ??= p.root.position.clone();
       if (m.fightDelay == null) this.#prep(m, start);
 
-      // Per-member timeline: shocked until their own anger kicks in
       const local = age - T.shock - m.fightDelay;
       const shocked = local < 0;
       const mood = shocked ? 'shock' : 'angry';
       const lin = smooth01(local / T.rushDur);
-      const rush = lin * Math.sqrt(lin);   // eases in harder: slow start, fast finish
+      const rush = lin * Math.sqrt(lin);
 
       if (m.fightFace !== mood || (!shocked && t - (m.fightFaceT ?? 0) > 0.5)) {
         p.express(shocked ? 'jawdrop' : 'angry', 0);
@@ -222,7 +189,6 @@ export default class FightScene {
         m.fightFaceT = t;
       }
 
-      // Flinch away from the player, then charge in along a personal arc
       this.#base.set(start.x + m.fightAwayX * recoil, start.y, start.z + m.fightAwayZ * recoil);
       if (shocked) {
         p.root.position.copy(this.#base);
@@ -233,19 +199,17 @@ export default class FightScene {
           me.z + Math.cos(m.fightAngle) * m.fightRadius
         );
         p.root.position.lerpVectors(this.#base, this.#target, rush);
-        // Running bounce, strongest mid-charge, fading out as they arrive
         p.root.position.y = start.y + Math.abs(Math.sin(t * 13 + m.phase0)) * 0.07 * Math.sin(Math.PI * lin);
       }
 
-      // lerpAngle takes the short way round; a plain difference can spin the long way
       const yaw = Math.atan2(me.x - p.root.position.x, me.z - p.root.position.z);
       p.root.rotation.y = lerpAngle(p.root.rotation.y, yaw, turnK);
 
       const c = p.c;
       c.stand = 1;
-      c.lean = shocked ? -0.08 * smooth01(age / T.recoilDur) : 0.4 + rush * 0.3;   // lean back, then forward
+      c.lean = shocked ? -0.08 * smooth01(age / T.recoilDur) : 0.4 + rush * 0.3;
       c.headTilt = shocked ? 0 : Math.sin(t * 9 + m.phase0) * 0.2;
-      c.headShake = shocked ? Math.sin(t * 38 + m.phase0) * 0.04 : Math.sin(t * 18 + m.phase0) * 0.28;   // tremble, then rage
+      c.headShake = shocked ? Math.sin(t * 38 + m.phase0) * 0.04 : Math.sin(t * 18 + m.phase0) * 0.28;
       c.step = shocked ? 0 : 0.5 + rush * 0.5;
       c.look.copy(me);
       p.update(step, t, beat);
@@ -258,7 +222,7 @@ export default class FightScene {
 
     if (age > T.gameOver && !this.gameOver) {
       this.gameOver = true;
-      document.getElementById('gameOver')?.classList.remove('hide');
+      this.showGameOver();
     }
   }
 
@@ -266,7 +230,7 @@ export default class FightScene {
     if (t <= this.booUntil || !this.AE.decoded || !this.AE.ctx) return;
     this.booUntil = t + FightScene.T.booEvery;
     const now = this.AE.ctx.currentTime;
-    const n = 4 + Math.round(intensity * 4);   // more voices as the mob closes in
+    const n = 4 + Math.round(intensity * 4);
     const gain = 0.6 + intensity * 0.6;
     for (let i = 0; i < n; i++) {
       this.voiceBlip(now + rand(0, 0.8), {
@@ -279,38 +243,23 @@ export default class FightScene {
     }
   }
 
-  /** Starts the fight. Replaces the old reset(). */
-  start() {
-    if (this.on || !this.UI.playing) return;
-
-    this.on = true;
-    this.t0 = NOW.t;
+  onStart() {
     this.booUntil = 0;
     this.gameOver = false;
 
     this.stopShow();
-    this.#hideUI();
+    this.hideUI();
     this.#freezeCrowd();
     for (const m of this.BAND.members) this.stare(m, 4.8, 'jawdrop', 0.9);
     this.aimCamera();
   }
 
-  #hideUI() {
-    for (const id of ['fight', 'endShow', 'nextSong', 'pause', 'hudMode', 'autoMode', 'special', 'finishHint', 'finBar', 'customMenu']) {
-      const el = document.getElementById(id);
-      if (el) el.style.display = 'none';
-    }
-    document.getElementById('controls')?.classList.add('off');
-    document.getElementById('gameOver')?.classList.add('hide');   // clear any previous run
-  }
-
   #freezeCrowd() {
+    this.resetCrowdActions();
     for (const m of this.CROWD.list) {
-      m.fightStart = m.p.root.position.clone();   // fresh every fight
-      this.#prep(m, m.fightStart);                // fresh timing and charge spot too
-      m.fightFace = 'shock';                      // matches `mood` in updateCrowd, so no re-express
-      m.act = null;
-      m.pending = null;
+      m.fightStart = m.p.root.position.clone();
+      this.#prep(m, m.fightStart);
+      m.fightFace = 'shock';
       m.p.express('jawdrop', FightScene.T.shock_face_fade);
       const c = m.p.c;
       c.stand = 1;

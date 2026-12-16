@@ -14,6 +14,7 @@ import FightScene from './js/scenes/FightScene.js';
 import SmellyScene from './js/scenes/SmellyScene.js';
 import MeteorScene from './js/scenes/MeteorScene.js';
 import BartenderScene from './js/scenes/BartenderScene.js';
+import MegaphoneScene from './js/scenes/MegaphoneScene.js';
 import { stopBandVoices, trackBandVoice } from './js/audio/BandVoice.js';
 import { latheY } from './js/utils/GeomUtils.js';
 import { clamp, clamp01, smooth01, lerp, rateFor, damp, mod12, smoothstep, dampAngle, lerpAngle } from './js/utils/Math.js';
@@ -22,6 +23,7 @@ import { levelFor, dynGain, dynCut, chordAt } from './js/utils/Sound.js';
 import { parseChord, parseForm, inSet, isChordTone, isGuide, nearestAllowed, nearestPC, stepAllowed } from './js/utils/Harmony.js';
 import { Person, PERSON_SIDES } from './js/objects/person.js';
 import { M4, V3 } from './js/utils/Vector.js';
+import ControllablePlayer from './js/player/ControllablePlayer.js';
 
 // ===== 05_style.js =====
 // ===================== 그림체: 셀 셰이딩 + 잉크 외곽선 =====================
@@ -8527,6 +8529,7 @@ function bandAwe(ev) {
 function makeBandCrazy() {
   if (!UI.playing || (GAME.phase !== 'play' && GAME.phase !== 'pre') || FIGHT.on || METEOR.on) return;
   BAND_CRAZY.until = NOW.t + 9;
+  if (MEGA.on) return;
   for (const m of BAND.members) {
     m.crazyNext = 0;
     m.express(pick(['grin', 'stunlaugh', 'wow']), 1.5);
@@ -9992,6 +9995,10 @@ function crowdUpdate(dt, t, beat) {
   if (METEOR.on && METEOR.impacted) return;
   const R = REACT, f = R.frenzy, burst = R.burst && t < R.burst.until ? R.burst : null;
   CROWD.me.copy(SC.camera ? SC.camera.position : V3(0, 2.4, 1));
+  if (MEGA.on) {
+    MEGA.update(dt, t, beat);
+    return;
+  }
   if (SMELLY.on) {
     SMELLY.update(dt, t, beat);
     return;
@@ -13331,7 +13338,7 @@ function closeCustomMenu() {
   UI.el.customToggle.setAttribute('aria-expanded', 'false');
 }
 function toggleCustomMenu(force) {
-  if (!UI.el.customPanel || METEOR.on || FIGHT.on) return;
+  if (!UI.el.customPanel || METEOR.on || FIGHT.on || MEGA.on) return;
   const open = force == null ? UI.el.customPanel.hidden : !!force;
   UI.el.customPanel.hidden = !open;
   UI.el.customToggle.setAttribute('aria-expanded', String(open));
@@ -13361,6 +13368,8 @@ function initUI() {
     meteor: $('meteor'),
     smellyPerson: $('smellyPerson'),
     bartenderRiot: $('bartenderRiot'),
+    megaphone: $('megaphone'),
+    playerToggle: $('playerToggle'),
     customMenu: $('customMenu'),
     customToggle: $('customToggle'),
     customPanel: $('customPanel'),
@@ -13383,11 +13392,19 @@ function initUI() {
   UI.el.pause.onclick = () => pauseGame();
   UI.el.nextSong.onclick = () => nextSong();
   UI.el.customToggle.onclick = () => toggleCustomMenu();
+  UI.el.playerToggle.onclick = () => {
+    const enabled = PLAYER.setEnabled(!PLAYER.enabled);
+    UI.el.playerToggle.textContent = enabled ? 'Player ON' : 'Player OFF';
+    UI.el.playerToggle.setAttribute('aria-pressed', String(enabled));
+    closeCustomMenu();
+    if (!enabled) aimCamera();
+  };
   UI.el.bandCrazy.onclick = () => { closeCustomMenu(); makeBandCrazy(); };
   UI.el.fight.onclick = () => { closeCustomMenu(); FIGHT.start(); };
   UI.el.meteor.onclick = () => { closeCustomMenu(); METEOR.start(); }
   UI.el.smellyPerson.onclick = () => { closeCustomMenu(); SMELLY.start(); }
   UI.el.bartenderRiot.onclick = () => { closeCustomMenu(); BAR.start(); }
+  UI.el.megaphone.onclick = () => { closeCustomMenu(); MEGA.start(); }
   $('gameOverHome').onclick = () => location.reload();
   // 첫 화면은 아무 데나 눌러도 시작
   UI.el.title.addEventListener('click', e => {
@@ -13677,7 +13694,7 @@ function bindSpecial() {
     if (e.animationName === 'spNope') b.classList.remove('nope');
   });
   window.addEventListener('keydown', e => {
-    if (e.key === 'Shift' && !e.repeat && UI.playing && GAME.phase === 'play') spToggle();
+    if (e.key === 'Shift' && !e.repeat && UI.playing && GAME.phase === 'play' && !MEGA.on) spToggle();
   });
 }
 
@@ -14989,15 +15006,15 @@ function finUI() {
   };
 
   const active = UI.playing && (play || GAME.phase === 'pre');
-  const doomed = active && !FIN.req && !fin && !FIGHT.on && !METEOR.on;
-  show(E.nextSong, active && !FIN.req);
-  show(E.endShow, active && !FIN.req);
+  const doomed = active && !FIN.req && !fin && !FIGHT.on && !METEOR.on && !MEGA.on;
+  show(E.nextSong, active && !FIN.req && !MEGA.on);
+  show(E.endShow, active && !FIN.req && !MEGA.on);
   show(E.fight, doomed);
   show(E.meteor, doomed);
   show(E.customMenu, doomed);
-  show(E.hudMode, play && !FIGHT.on && !METEOR.on);
-  show(E.special, play && !FIGHT.on && !METEOR.on, 'block');
-  if (GAME.phase !== 'pre' && GAME.phase !== 'title') E.controls.classList.toggle('off', fin || FIGHT.on || METEOR.on);
+  show(E.hudMode, play && !FIGHT.on && !METEOR.on && !MEGA.on);
+  show(E.special, play && !FIGHT.on && !METEOR.on && !MEGA.on, 'block');
+  if (GAME.phase !== 'pre' && GAME.phase !== 'title') E.controls.classList.toggle('off', fin || FIGHT.on || METEOR.on || MEGA.on);
   show(E.finBar, fin && FIN.stage === 'sign', 'flex');
 }
 
@@ -17067,6 +17084,7 @@ const GAME = {
   state: 'title',
   phase: 'title'
 };
+const PLAYER = new ControllablePlayer({ SC });
 
 let VENUE = null;
 const FIGHT = new FightScene({
@@ -17100,6 +17118,7 @@ const SMELLY = new SmellyScene({
   randomLook: randomLook
 });
 const BAR = new BartenderScene({ SC: SC, UI: UI, CROWD: CROWD });
+const MEGA = new MegaphoneScene({ SC, UI, CROWD, BAND, PLAYER, aimCamera, stopShow });
 
 function initScene() {
   const canvas = document.getElementById('scene');
@@ -17166,6 +17185,7 @@ function onResize() {
 const _fallE = new THREE.Euler(0, 0, 0, 'XYZ');
 const _fallQ = new THREE.Quaternion();
 function aimCamera() {
+  if (PLAYER.enabled) return;
   const e = LAYOUT.eye, l = LAYOUT.look;
   SC.camera.position.set(e[0], e[1], e[2]);
   // 세로 화면은 오른쪽 줄기가 가리는 만큼 시선을 살짝 오른쪽으로 (무대 가운데가 화면 왼쪽 빈 곳에 오게)
@@ -17229,6 +17249,7 @@ function boot() {
 
 function frame(dt) {
   const t = NOW.t;
+  PLAYER.update(dt);
   const audible = AE.ctx ? AE.ctx.currentTime - (AE.ctx.outputLatency || 0) : 0;
   if (MUS.running && AE.ctx) {
     processVQ(audible);
@@ -17246,7 +17267,7 @@ function frame(dt) {
   itlTick();
   reactUpdate(dt, t);
   finTick(dt, t);
-  directorUpdate(dt, t, audible, beat);
+  if (!MEGA.on) directorUpdate(dt, t, audible, beat);
   crowdUpdate(dt, t, beat);
   METEOR.update(dt, t);
   hypeUpdate(dt, t, beat);

@@ -1,10 +1,9 @@
 import * as THREE from 'three';
-import { NOW } from '../data/data.js';
+import BaseScene from './BaseScene.js';
 import { rand, pick } from '../utils/Random.js';
 import { smooth01, clamp01, lerp } from '../utils/Math.js';
 
 const easeOutCubic = x => 1 - Math.pow(1 - clamp01(x), 3);
-// RGBA presets for the particle systems
 const C = {
   emberHot: [1.0, 0.72, 0.28, 1],
   emberCool: [0.85, 0.18, 0.03, 0],
@@ -15,10 +14,6 @@ const C = {
   spark0: [1.0, 0.9, 0.6, 1],
   spark1: [1.0, 0.35, 0.05, 0]
 };
-/**
- * Fixed-capacity GPU point-sprite pool (soft round sprites, per-particle size and
- * RGBA over life). Additive pools are used for fire/embers, normal-blend for smoke/dust.
- */
 class ParticlePool {
   constructor(capacity, additive) {
     this.cap = capacity;
@@ -105,7 +100,6 @@ class ParticlePool {
   update(dt, scale) {
     this.material.uniforms.uScale.value = scale;
     const { pos, vel, life, maxLife, drag, grav } = this;
-    // descending so swap-removal only pulls in particles already updated this frame
     for (let i = this.n - 1; i >= 0; i--) {
       life[i] -= dt;
       if (life[i] <= 0) {
@@ -115,7 +109,7 @@ class ParticlePool {
       }
       const i3 = i * 3, k = Math.exp(-drag[i] * dt);
       vel[i3] *= k;
-      vel[i3 + 1] = vel[i3 + 1] * k - grav[i] * dt; // positive grav = falls, negative = rises
+      vel[i3 + 1] = vel[i3 + 1] * k - grav[i] * dt;
       vel[i3 + 2] *= k;
       pos[i3] += vel[i3] * dt;
       pos[i3 + 1] += vel[i3 + 1] * dt;
@@ -140,38 +134,36 @@ class ParticlePool {
     this.material.dispose();
   }
 }
-export default class MeteorScene {
+export default class MeteorScene extends BaseScene {
   static T = Object.freeze({
-    flight: 1.7, // seconds from spawn to impact
-    nearStart: 0.75, // pre-impact rumble begins
+    flight: 1.7,
+    nearStart: 0.75,
     nearDur: 0.95,
     preShake: 0.12,
-    shakeDecay: 2.4, // post-impact shake fades over this
+    shakeDecay: 2.4,
     gameOverDelay: 2.4,
-    hitStop: 0.09, // near-freeze on the impact frame (real seconds)
-    slowMoRamp: 0.75, // then ease back to full speed over this
-    shockSpeed: 24 // blast front travel speed (units/s) -> outward ripple
+    hitStop: 0.09,
+    slowMoRamp: 0.75,
+    shockSpeed: 24
   });
   static GRAVITY = 9.8;
-  static SPAWN_DIST = 1.65; // target distance in front of camera
-  static SHARDS = 36; // first CHUNKS of these are larger, slower fragments
+  static SPAWN_DIST = 1.65;
+  static SHARDS = 36;
   static CHUNKS = 8;
   static SHARD_COLORS = ['#ff6835', '#ffc36d', '#6d4858', '#3a303f'];
   static ROCK_RADIUS = 1.25;
   static ROCK_DETAIL = 2;
-  // scratch objects, reused every frame
   #v = new THREE.Vector3();
   #v2 = new THREE.Vector3();
   #q = new THREE.Quaternion();
   #e = new THREE.Euler();
   static #FWD = new THREE.Vector3(0, 0, -1);
   constructor(o) {
-    this.on = false;
+    super();
     this.impacted = false;
     this.gameOver = false;
-    this.t0 = 0;
     this.impactT = 0;
-    this.simAge = 0; // time since impact, scaled by slow-mo (drives physics + fx)
+    this.simAge = 0;
     this.shake = 0;
     this.groundY = 0;
     this.puffBudget = 0;
@@ -180,14 +172,14 @@ export default class MeteorScene {
     this.basePos = new THREE.Vector3();
     this.baseQuat = new THREE.Quaternion();
     this.baseFov = 50;
-    this.start_ = new THREE.Vector3(); // spawn point (see note on `start`)
+    this.start_ = new THREE.Vector3();
     this.target = new THREE.Vector3();
-    this.flight = new THREE.Vector3(); // camera forward
-    this.dir = new THREE.Vector3(0, 0, -1); // meteor travel direction
+    this.flight = new THREE.Vector3();
+    this.dir = new THREE.Vector3(0, 0, -1);
     this.up = new THREE.Vector3();
     this.right = new THREE.Vector3();
-    this.group = null; // assigned externally
-    this.light = null; // assigned externally
+    this.group = null;
+    this.light = null;
     this.rock = null;
     this.glows = [];
     this.fx = null;
@@ -197,24 +189,20 @@ export default class MeteorScene {
     this.smokeAcc = 0;
     this.flashEl = null;
     this.heatEl = null;
-    Object.assign(this, {
-      UI: null,
-      SC: null,
-      CROWD: null,
+    this.inject({
       BAND: null,
       VENUE: null,
       stopShow: (b) => null
     }, o);
   }
 
-  // ---------- lifecycle ----------
-  start() {
-    if (this.on || !this.UI.playing) return;
-    if (!this.group) return;
-    this.on = true;
+  canStart() {
+    return super.canStart() && Boolean(this.group);
+  }
+
+  onStart() {
     this.impacted = false;
     this.gameOver = false;
-    this.t0 = NOW.t;
     this.impactT = 0;
     this.simAge = 0;
     this.shake = 0;
@@ -226,11 +214,10 @@ export default class MeteorScene {
     this.#hideImpactFx();
     this.#ensureOverlays();
     this.stopShow(true);
-    this.#hideUI();
+    this.hideUI(['meteor']);
     this.#setupCamera();
   }
-  /** Puts everything back (camera, thrown objects, fx) so the scene can be replayed. */
-  end() {
+  onEnd() {
     const cam = this.SC.camera;
     if (this.on) {
       cam.position.copy(this.basePos);
@@ -252,17 +239,8 @@ export default class MeteorScene {
     if (this.group) this.group.visible = false;
     if (this.flashEl) this.flashEl.style.opacity = 0;
     if (this.heatEl) this.heatEl.style.opacity = 0;
-    this.on = false;
     this.impacted = false;
     this.gameOver = false;
-  }
-  #hideUI() {
-    for (const id of ['pause', 'fight', 'meteor', 'endShow', 'nextSong', 'hudMode', 'autoMode', 'special', 'finishHint', 'finBar', 'customMenu']) {
-      const el = document.getElementById(id);
-      if (el) el.style.display = 'none';
-    }
-    document.getElementById('controls')?.classList.add('off');
-    document.getElementById('gameOver')?.classList.add('hide'); // clear any previous run
   }
   #setupCamera() {
     const cam = this.SC.camera;
@@ -279,26 +257,22 @@ export default class MeteorScene {
     const g = this.group;
     g.position.copy(this.start_);
     g.visible = true;
-    g.quaternion.setFromUnitVectors(MeteorScene.#FWD, this.dir); // orientation is fixed; only the rock tumbles
+    g.quaternion.setFromUnitVectors(MeteorScene.#FWD, this.dir);
     g.scale.setScalar(1.0);
   }
-  // ---------- update ----------
-  update(dt, t) {
-    if (!this.on) return;
-    dt = Math.min(dt, 0.1); // avoid physics tunnelling after a long frame
+  onUpdate(dt, t) {
+    dt = this.clampStep(dt);
     const T = MeteorScene.T;
-    const age = t - this.t0;
+    const age = this.elapsed(t);
     const impactAge = this.impacted ? t - this.impactT : 0;
-    // viewport -> point-size scale for the particle shader
     const cam = this.SC.camera;
     const h = window.innerHeight * (window.devicePixelRatio || 1);
     const pScale = h / (2 * Math.tan(THREE.MathUtils.degToRad(cam.fov || 50) * 0.5));
-    let sdt = dt; // simulated dt (slow-mo after impact)
-    let pre = 0; // 0..1 approach progress, for FOV squeeze / heat vignette
+    let sdt = dt;
+    let pre = 0;
     if (!this.impacted) {
       pre = this.#updateFlight(dt, age, t);
     } else {
-      // hit-stop, then ease back to real time
       const ts = impactAge < T.hitStop ? 0.08 : lerp(0.18, 1, smooth01(clamp01((impactAge - T.hitStop) / T.slowMoRamp)));
       sdt = dt * ts;
       this.simAge += sdt;
@@ -308,7 +282,7 @@ export default class MeteorScene {
       this.#updateImpactFx(this.simAge);
       if (impactAge > T.gameOverDelay && !this.gameOver) {
         this.gameOver = true;
-        document.getElementById('gameOver')?.classList.remove('hide');
+        this.showGameOver();
       }
     }
     this.embers.update(sdt, pScale);
@@ -324,14 +298,12 @@ export default class MeteorScene {
     const T = MeteorScene.T,
       g = this.group;
     const k = clamp01(age / T.flight);
-    const p = Math.pow(k, 1.9); // accelerates into the camera instead of easing to a stop
+    const p = Math.pow(k, 1.9);
     g.position.lerpVectors(this.start_, this.target, p);
     g.scale.setScalar(1.0 + p * 0.3);
-    // tumble the rock only (glow + tail stay aligned with the direction of travel)
     this.rock.rotation.x += dt * (1.6 + 2.2 * k);
     this.rock.rotation.y += dt * (2.3 + 3.0 * k);
     this.rock.rotation.z += dt * 0.9;
-    // flickering, stretching flame + light
     const flick = 1 + 0.12 * Math.sin(t * 38) + 0.07 * Math.sin(t * 67 + 1);
     const stretch = 1 + p * 0.9;
     for (const m of this.glows) {
@@ -363,7 +335,7 @@ export default class MeteorScene {
   #applyCamera(t, s, kick, pre) {
     const cam = this.SC.camera;
     cam.position.copy(this.basePos);
-    cam.position.addScaledVector(this.flight, -0.42 * kick); // blast shoves the camera back, then it springs forward
+    cam.position.addScaledVector(this.flight, -0.42 * kick);
     cam.position.addScaledVector(this.up, -0.08 * kick);
     cam.position.x += Math.sin(t * 48) * s * 0.17;
     cam.position.y += Math.sin(t * 37 + 0.7) * s * 0.14;
@@ -371,12 +343,10 @@ export default class MeteorScene {
     this.#e.set(Math.sin(t * 33) * s * 0.07, Math.sin(t * 41 + 1) * s * 0.07, Math.sin(t * 45 + 2) * s * 0.095 + kick * 0.03);
     cam.quaternion.copy(this.baseQuat).multiply(this.#q.setFromEuler(this.#e));
     if (cam.isPerspectiveCamera) {
-      // slight tunnel-vision squeeze on approach, FOV punch on impact
       cam.fov = this.baseFov * (1 - 0.06 * pre) + 8 * kick;
       cam.updateProjectionMatrix();
     }
   }
-  // ---------- impact ----------
   impact(t) {
     this.impacted = true;
     this.impactT = t;
@@ -399,11 +369,10 @@ export default class MeteorScene {
   }
   #launchBodies() {
     const origin = this.target;
-    const seen = new Set([this.group, this.fx]); // O(1) duplicate check; never throw our own fx
+    const seen = new Set([this.group, this.fx]);
     const add = (object, weight) => {
       if (!object?.position || seen.has(object)) return;
       seen.add(object);
-      // radial blast from the impact point: closer = harder, far = delayed ripple
       const d = this.#v.copy(object.position).sub(origin);
       const dist = Math.max(0.6, d.length());
       const horiz = this.#v2.set(d.x, 0, d.z);
@@ -412,7 +381,6 @@ export default class MeteorScene {
       const power = weight * (3.5 + 11 / (1 + 0.35 * dist)) * rand(0.85, 1.15);
       const velocity = horiz.clone().multiplyScalar(power * 0.8);
       velocity.y = power * 0.55 + rand(0.8, 2.4) * weight;
-      // tumble forward along the throw direction, plus a little chaos
       const spin = new THREE.Vector3(horiz.z, rand(-1, 1), -horiz.x).multiplyScalar(power * 0.55);
       spin.x += rand(-2, 2);
       spin.y += rand(-2, 2);
@@ -430,7 +398,6 @@ export default class MeteorScene {
         homeRot: object.rotation.clone()
       });
     };
-    // Order matters: the first weight given to an object wins.
     if (this.VENUE?.root) add(this.VENUE.root, 0.55);
     for (const m of this.CROWD.list) if (m.p?.root.visible) add(m.p.root, 1);
     for (const m of this.BAND.members) if (m.root?.visible) add(m.root, 1.05);
@@ -474,19 +441,16 @@ export default class MeteorScene {
   #spawnBurst() {
     const { x, y, z } = this.target;
     const dir = this.#v;
-    // fire sparks
     for (let i = 0; i < 160; i++) {
       dir.set(rand(-1, 1), rand(-0.6, 1), rand(-1, 1)).normalize().multiplyScalar(rand(6, 22));
       this.embers.emit(x, y, z, dir.x, dir.y, dir.z, rand(0.6, 1.7), rand(0.12, 0.3), 0, C.spark0, C.spark1, 1.4, 7);
     }
-    // billowing smoke ring along the ground + rising cloud
     const gy = this.groundY;
     for (let i = 0; i < 70; i++) {
       const a = rand(0, Math.PI * 2),
         sp = rand(3, 10);
       this.smoke.emit(x + Math.cos(a) * rand(0, 1.5), gy + 0.1, z + Math.sin(a) * rand(0, 1.5), Math.cos(a) * sp, rand(0.5, 3.5), Math.sin(a) * sp, rand(1.6, 3.2), rand(0.6, 1.0), rand(3, 5), C.dust0, C.dust1, 1.5, -0.4);
     }
-    // shock shell, fireball, ground ring, scorch
     for (const m of this.impactMeshes) m.visible = true;
     this.scorch.position.set(x, gy + 0.012, z);
     this.scorchGlow.position.set(x, gy + 0.016, z);
@@ -495,12 +459,11 @@ export default class MeteorScene {
     this.fireball.position.set(x, y, z);
     this.blastLight.position.set(x, y, z);
   }
-  // ---------- physics ----------
   #updateBodies(dt) {
     const g = MeteorScene.GRAVITY;
     for (const b of this.bodyPhysics) {
       if (!b.go) {
-        if (this.simAge < b.delay) continue; // blast front has not reached it yet
+        if (this.simAge < b.delay) continue;
         b.go = true;
       }
       if (b.rest) continue;
@@ -523,7 +486,6 @@ export default class MeteorScene {
           b.velocity.z *= 0.7;
           b.spin.multiplyScalar(0.65);
         } else b.velocity.y = 0;
-        // rolling friction
         const f = Math.exp(-3.5 * dt);
         b.velocity.x *= f;
         b.velocity.z *= f;
@@ -550,7 +512,6 @@ export default class MeteorScene {
       o.rotation.x += d.spin.x * dt;
       o.rotation.y += d.spin.y * dt;
       o.rotation.z += d.spin.z * dt;
-      // bounce on the ground instead of falling through it
       const floor = this.groundY + d.r * 0.8;
       if (o.position.y < floor && d.velocity.y < 0) {
         o.position.y = floor;
@@ -562,54 +523,40 @@ export default class MeteorScene {
       }
       d.life -= dt;
       const lifeK = clamp01(d.life / d.maxLife);
-      d.mat.emissiveIntensity = d.heat * clamp01(lifeK * 1.6); // cools as it flies
-      o.scale.setScalar(smooth01(clamp01(d.life / 0.8))); // shrinks only at the end
-      // glowing trail while it is hot
+      d.mat.emissiveIntensity = d.heat * clamp01(lifeK * 1.6);
+      o.scale.setScalar(smooth01(clamp01(d.life / 0.8)));
       if (lifeK > 0.45 && Math.random() < dt * (d.chunk ? 45 : 22)) {
         this.embers.emit(o.position.x, o.position.y, o.position.z, rand(-0.5, 0.5), rand(0, 1), rand(-0.5, 0.5), rand(0.3, 0.6), d.r * 1.6, 0, C.emberHot, C.emberCool, 1, 1);
       }
       if (d.life <= 0) {
-        this.SC.scene.remove(o);
-        o.geometry.dispose();
-        o.material.dispose();
+        this.discard([o]);
         this.debris.splice(i, 1);
       }
     }
   }
   clearDebris() {
-    for (const d of this.debris) {
-      this.SC.scene.remove(d.object);
-      d.object.geometry.dispose();
-      d.object.material.dispose();
-    }
+    this.discard(this.debris.map(d => d.object));
     this.debris.length = 0;
   }
   #updateImpactFx(a) {
-    // expanding shock shell (camera ends up inside it -> warm full-screen wash)
     const ud = clamp01(a / 0.55);
     this.dome.scale.setScalar(lerp(0.3, 10, easeOutCubic(ud)));
     this.dome.material.opacity = Math.pow(1 - ud, 2) * 0.4;
     this.dome.visible = ud < 1;
-    // fireball
     const uf = clamp01(a / 0.7);
     this.fireball.scale.setScalar(lerp(0.6, 3.2, easeOutCubic(uf)));
     this.fireball.material.opacity = (1 - uf) * 0.9;
     this.fireball.visible = uf < 1;
-    // ground shock ring
     const ur = clamp01(a / 1.2);
     this.ring.scale.setScalar(lerp(0.5, 22, easeOutCubic(ur)));
     this.ring.material.opacity = Math.pow(1 - ur, 1.5) * 0.85;
     this.ring.visible = ur < 1;
-    // scorch mark burns in, ember disc cools
     this.scorch.scale.setScalar(lerp(0.5, 1.9, easeOutCubic(a / 0.5)));
     this.scorch.material.opacity = Math.min(0.6, a * 2);
     this.scorchGlow.scale.setScalar(lerp(0.5, 1.6, easeOutCubic(a / 0.5)));
     this.scorchGlow.material.opacity = 0.75 * Math.exp(-a * 0.8) * clamp01(a * 6);
-    // flash light
     this.blastLight.intensity = 90 * Math.exp(-a * 5.5);
   }
-  // ---------- setup / teardown ----------
-  /** Builds the meteor group once. Safe to call again: it disposes the old one first. */
   setup() {
     this.dispose();
     const group = new THREE.Group();
@@ -685,7 +632,6 @@ export default class MeteorScene {
       opacity: 0
     }));
     this.impactMeshes = [this.dome, this.fireball, this.ring, this.scorch, this.scorchGlow];
-    // stays "visible" at intensity 0 so the shader isn't recompiled at the moment of impact
     this.blastLight = new THREE.PointLight('#ffa35c', 0, 40, 2);
     fx.add(this.blastLight);
     this.SC.scene.add(fx);
@@ -710,8 +656,6 @@ export default class MeteorScene {
     const pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
-      // Two layers of position-based noise. It depends only on position, so
-      // vertices shared between faces move identically and the mesh has no cracks.
       const n = 1 + 0.16 * Math.sin(x * 19 + y * 23 + z * 29) + 0.07 * Math.sin(x * 41 - y * 17 + z * 13);
       pos.setXYZ(i, x * n, y * n, z * n);
     }
@@ -730,29 +674,20 @@ export default class MeteorScene {
       color,
       transparent: true,
       opacity,
-      depthWrite: false, // stops the translucent tail from occluding itself
-      blending: THREE.AdditiveBlending // reads as fire against any background
+      depthWrite: false,
+      blending: THREE.AdditiveBlending
     }));
     mesh.position.z = z;
     mesh.scale.set(...scale);
     mesh.userData = { z, sx: scale[0], sy: scale[1], sz: scale[2] };
     return mesh;
   }
-  /** Frees GPU resources and removes the meteor and its effects from the scene. */
   dispose() {
     this.clearDebris();
     this.embers?.dispose();
     this.smoke?.dispose();
     this.embers = this.smoke = null;
-    for (const root of [this.group, this.fx]) {
-      if (!root) continue;
-      this.SC.scene.remove(root);
-      root.traverse(o => {
-        if (!(o.isMesh || o.isPoints)) return;
-        o.geometry.dispose();
-        o.material.dispose();
-      });
-    }
+    this.discard([this.group, this.fx].filter(Boolean));
     this.flashEl?.remove();
     this.heatEl?.remove();
     this.flashEl = this.heatEl = null;
