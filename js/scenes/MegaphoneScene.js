@@ -5,16 +5,24 @@ import { clamp } from '../utils/Math.js';
 import { rand } from '../utils/Random.js';
 
 const GRAVITY = 9.8;
-const PICKUP_AT = 0.62;
-const PICKUP_DUR = 0.58;
 const PAN_AT = 1.04;
 const PAN_DUR = 0.76;
 const BLOW_AT = 1.95;
-const GAME_OVER_AFTER = 4.8;
+const FIGHT_AT = 2.5;
+const FALL_AT = 3.5;
+const FALL_DUR = 0.65;
+const GAME_OVER_AFTER = 5.9;
+const EYE_FLOOR = 0.3;
+const PUNCH_RATE = 3.2;
 const PLAYER_START = new THREE.Vector3(0, 1.8, 1.55);
 const MEGAPHONE_START = new THREE.Vector3(1.05, 0.89, -0.65);
 const BLAST_LOOK = new THREE.Vector3(0, 1.25, -8);
 const FORWARD = new THREE.Vector3(0, 0, -1);
+
+const wobble = (t, speed, seed) =>
+  Math.sin(t * speed + seed) * 0.5 +
+  Math.sin(t * speed * 1.73 + seed * 2.1 + 2.1) * 0.3 +
+  Math.sin(t * speed * 2.91 + seed * 3.7 + 4.3) * 0.2;
 
 export default class MegaphoneScene extends BaseScene {
   constructor(options) {
@@ -30,15 +38,29 @@ export default class MegaphoneScene extends BaseScene {
     this.materials = null;
     this.geometries = null;
     this.crowdPhysics = [];
-    this.held = false;
     this.blown = false;
     this.gameOver = false;
     this.blowT = 0;
     this.pickupT = 0;
+    this.trauma = 0;
+    this.kick = 0;
+    this.fallAmount = 0;
+    this.fallLanded = false;
+    this.propDropped = false;
+    this.propVelocity = new THREE.Vector3();
+    this.propSpin = new THREE.Vector3();
+    this.propLanded = false;
+    this.punchCycles = [];
+    this.anchor = new THREE.Vector3(PLAYER_START.x, 0, PLAYER_START.z);
+    this.fallSide = 1;
     this.pickupFrom = new THREE.Vector3();
     this.cameraPanStart = new THREE.Quaternion();
     this.cameraPanTarget = new THREE.Quaternion();
     this.cameraLookHelper = new THREE.PerspectiveCamera();
+    this.cameraBase = new THREE.Quaternion();
+    this.cameraFallQuat = new THREE.Quaternion();
+    this.cameraShakeQuat = new THREE.Quaternion();
+    this.cameraEuler = new THREE.Euler(0, 0, 0, 'YXZ');
     this.inject({
       PLAYER: null,
       BAND: null,
@@ -93,13 +115,9 @@ export default class MegaphoneScene extends BaseScene {
       if (object.isMesh) object.castShadow = true;
     });
     this.prop = group;
-    this.SC.scene.add(group);
-    group.position.copy(MEGAPHONE_START);
-
-    this.marker = new THREE.Mesh(this.geometries.marker, this.materials.marker);
-    this.marker.rotation.x = -Math.PI / 2;
-    this.marker.position.set(MEGAPHONE_START.x, 0.485, MEGAPHONE_START.z);
-    this.SC.scene.add(this.marker);
+    this.SC.camera.add(group);
+    group.position.set(0.34, -0.28, -0.72);
+    group.rotation.set(0, 0, 0);
   }
 
   #removeProp() {
@@ -115,11 +133,18 @@ export default class MegaphoneScene extends BaseScene {
   }
 
   onStart() {
-    this.held = false;
     this.blown = false;
     this.gameOver = false;
     this.blowT = 0;
     this.pickupT = 0;
+    this.trauma = 0;
+    this.kick = 0;
+    this.fallAmount = 0;
+    this.fallLanded = false;
+    this.propDropped = false;
+    this.propLanded = false;
+    this.fallSide = Math.random() < 0.5 ? -1 : 1;
+    this.punchCycles.length = 0;
     this.crowdPhysics.length = 0;
 
     this.#removeProp();
@@ -143,33 +168,91 @@ export default class MegaphoneScene extends BaseScene {
     }
   }
 
-  #pickup() {
-    this.held = true;
-    this.pickupT = NOW.t;
-    this.marker.visible = false;
-    this.SC.camera.updateMatrixWorld(true);
-    this.prop.getWorldPosition(this.pickupFrom);
-    this.SC.camera.worldToLocal(this.pickupFrom);
-    this.prop.removeFromParent();
-    this.SC.camera.add(this.prop);
-    this.prop.position.copy(this.pickupFrom);
-    this.prop.rotation.set(0, 0, 0);
-    this.prop.scale.setScalar(1);
+  #addTrauma(amount) {
+    this.trauma = Math.min(1, this.trauma + amount);
+    this.kick = Math.min(0.14, this.kick + amount * 0.12);
   }
 
-  #animatePickup(t) {
-    if (!this.held || !this.prop) return;
-    const k = clamp((t - this.pickupT) / PICKUP_DUR, 0, 1);
-    const eased = k * k * (3 - 2 * k);
-    this.prop.position.lerpVectors(this.pickupFrom, new THREE.Vector3(0.34, -0.28, -0.72), eased);
-    this.prop.rotation.x = -0.18 * (1 - eased);
-    this.prop.scale.setScalar(1 - eased * 0.3);
+  #dropProp() {
+    if (this.propDropped || !this.prop) return;
+    this.propDropped = true;
+    this.SC.scene.attach(this.prop);
+    this.propVelocity.set(rand(-1.2, 1.2), rand(1.6, 2.6), rand(0.6, 1.8));
+    this.propSpin.set(rand(-6, 6), rand(-5, 5), rand(-6, 6));
   }
 
-  #animateCamera(age) {
+  #updateProp(dt) {
+    if (!this.propDropped || !this.prop || this.propLanded) return;
+    this.propVelocity.y -= GRAVITY * dt;
+    this.prop.position.addScaledVector(this.propVelocity, dt);
+    this.prop.rotation.x += this.propSpin.x * dt;
+    this.prop.rotation.y += this.propSpin.y * dt;
+    this.prop.rotation.z += this.propSpin.z * dt;
+    if (this.prop.position.y <= 0.2) {
+      this.prop.position.y = 0.2;
+      if (Math.abs(this.propVelocity.y) > 1) {
+        this.propVelocity.y *= -0.35;
+        this.propVelocity.x *= 0.6;
+        this.propVelocity.z *= 0.6;
+        this.propSpin.multiplyScalar(0.5);
+      } else {
+        this.propLanded = true;
+      }
+    }
+  }
+
+  #animateCamera(age, dt, t) {
+    const camera = this.SC.camera;
     const k = clamp((age - PAN_AT) / PAN_DUR, 0, 1);
     const eased = k * k * (3 - 2 * k);
-    this.SC.camera.quaternion.slerpQuaternions(this.cameraPanStart, this.cameraPanTarget, eased);
+    this.cameraBase.slerpQuaternions(this.cameraPanStart, this.cameraPanTarget, eased);
+
+    const fightAge = this.blown ? t - this.blowT : 0;
+    const fallK = clamp((fightAge - FALL_AT) / FALL_DUR, 0, 1);
+    const fall = fallK * fallK;
+    this.fallAmount = fall;
+
+    if (fallK >= 1 && !this.fallLanded) {
+      this.fallLanded = true;
+      this.trauma = 1;
+      this.kick = 0.14;
+    }
+
+    const sinceLand = Math.max(0, fightAge - FALL_AT - FALL_DUR);
+    const bounce = this.fallLanded ? Math.exp(-sinceLand * 7) * Math.abs(Math.sin(sinceLand * 14)) * 0.09 : 0;
+    const settle = this.fallLanded ? 1 - Math.exp(-sinceLand * 5) : 0;
+
+    this.trauma = Math.max(0, this.trauma - dt * (this.fallLanded ? 0.55 : 1.5));
+    this.kick = Math.max(0, this.kick - dt * 0.35);
+    const power = this.trauma * this.trauma;
+
+    const shakeX = wobble(t, 34, 1.3) * 0.07 * power;
+    const shakeY = wobble(t, 29, 4.1) * 0.06 * power;
+    const shakeZ = wobble(t, 31, 7.7) * 0.05 * power;
+
+    camera.position.set(
+      PLAYER_START.x + shakeX + this.fallSide * 0.38 * fall,
+      PLAYER_START.y + (EYE_FLOOR - PLAYER_START.y) * fall + shakeY + bounce,
+      PLAYER_START.z + shakeZ + 0.22 * fall
+    );
+
+    this.cameraEuler.set(
+      -0.55 * fall - this.kick - 0.12 * settle,
+      this.fallSide * 0.35 * fall,
+      this.fallSide * (1.2 * fall + 0.25 * settle),
+      'YXZ'
+    );
+    this.cameraFallQuat.setFromEuler(this.cameraEuler);
+
+    this.cameraEuler.set(
+      wobble(t, 37, 2.2) * 0.1 * power,
+      wobble(t, 33, 5.9) * 0.12 * power,
+      wobble(t, 41, 8.4) * 0.2 * power,
+      'YXZ'
+    );
+    this.cameraShakeQuat.setFromEuler(this.cameraEuler);
+
+    camera.quaternion.copy(this.cameraBase).multiply(this.cameraFallQuat).multiply(this.cameraShakeQuat);
   }
 
   #gameOver() {
@@ -200,6 +283,8 @@ export default class MegaphoneScene extends BaseScene {
       this.blastGroup.add(ring);
       this.blastRings.push({ mesh: ring, delay: i * 0.11 });
     }
+
+    this.#addTrauma(0.6);
 
     this.crowdPhysics.length = 0;
     for (const member of this.CROWD.list) {
@@ -295,16 +380,19 @@ export default class MegaphoneScene extends BaseScene {
 
   #updateBand(dt, t, beat) {
     const age = t - this.blowT;
-    const player = this.SC.camera.position;
-    for (let i = 0; i < this.BAND.members.length; i++) {
+    const camera = this.SC.camera.position;
+    const count = this.BAND.members.length;
+    const fighting = age >= FIGHT_AT;
+    const downed = this.fallAmount;
+    for (let i = 0; i < count; i++) {
       const person = this.BAND.members[i];
       const root = person.root;
       if (!root.visible) continue;
-      const angle = (i / this.BAND.members.length) * Math.PI * 2 + 0.4;
-      const radius = 1.35 + (i % 2) * 0.32;
-      const targetX = player.x + Math.cos(angle) * radius;
-      const targetZ = player.z + Math.sin(angle) * radius;
-      const speed = age < 0.65 ? 0 : age < 2.5 ? 2.8 : 0.35;
+      const angle = (i / count) * Math.PI * 2 + 0.4 + (fighting ? Math.sin(t * 1.3 + i) * 0.12 : 0);
+      const radius = fighting ? 0.82 + (i % 2) * 0.26 : 1.35 + (i % 2) * 0.32;
+      const targetX = this.anchor.x + Math.cos(angle) * radius;
+      const targetZ = this.anchor.z + Math.sin(angle) * radius;
+      const speed = age < 0.65 ? 0 : age < FIGHT_AT ? 2.8 : fighting ? 3.6 : 0.35;
       const dx = targetX - root.position.x;
       const dz = targetZ - root.position.z;
       const distance = Math.hypot(dx, dz);
@@ -313,24 +401,38 @@ export default class MegaphoneScene extends BaseScene {
         root.position.x += dx / (distance || 1) * step;
         root.position.z += dz / (distance || 1) * step;
       }
-      root.rotation.y = Math.atan2(player.x - root.position.x, player.z - root.position.z);
+      root.rotation.y = Math.atan2(this.anchor.x - root.position.x, this.anchor.z - root.position.z);
       root.updateMatrixWorld(true);
-      person.c.look.copy(player);
+      person.c.look.copy(camera);
       person.c.stand = 1;
       person.c.groove = 0;
-      person.c.lean = age > 0.65 ? 0.28 + Math.sin(t * 13 + i) * 0.08 : -0.12;
-      person.c.step = age > 0.65 && age < 2.6 ? 0.75 : 0;
-      person.c.twist = age > 2.5 ? Math.sin(t * 10 + i) * 0.25 : 0;
-      person.c.headShake = age > 0.65 ? 0.24 : 0;
+      person.c.step = age > 0.65 && age < FIGHT_AT + 0.1 ? 0.75 : fighting ? 0.35 + downed * 0.65 : 0;
+      person.c.headShake = age > 0.65 ? 0.24 + (fighting ? 0.2 : 0) : 0;
       person.express(age > 0.65 ? 'angry' : 'disbelief', 0);
-      if (age > 2.5) {
-        const cycle = t * 2.7 + i * 0.8;
+
+      if (fighting) {
+        const cycle = t * PUNCH_RATE + i * 0.8;
+        const phase = cycle % 1;
+        const swing = Math.sin(phase * Math.PI);
         const hand = Math.floor(cycle) % 2 ? 'L' : 'R';
         const side = hand === 'R' ? 1 : -1;
-        const reach = Math.max(0, Math.sin((cycle % 1) * Math.PI));
+        const index = Math.floor(cycle);
+        if (this.punchCycles[i] !== undefined && this.punchCycles[i] !== index) {
+          this.#addTrauma(0.18 + rand(0, 0.12));
+          this.#dropProp();
+        }
+        this.punchCycles[i] = index;
+        const windup = phase < 0.3 ? phase / 0.3 : 0;
+        const strike = Math.max(0, swing);
+        const height = 1.3 - downed * 0.6;
+        person.c.lean = 0.2 + strike * 0.38 + downed * 0.25 - windup * 0.1;
+        person.c.twist = side * (strike * 0.45 - windup * 0.25);
+        person.c.side = Math.sin(t * 9 + i) * 0.12;
         person.rest(hand === 'L' ? 'R' : 'L');
-        person.reach(hand, person.local(side * 0.42, 1.25, 0.28 + reach * 0.52), null, null, 'fist');
+        person.reach(hand, person.local(side * (0.34 - strike * 0.14), height + strike * 0.05, 0.2 + strike * 0.7), null, null, 'fist');
       } else {
+        person.c.lean = age > 0.65 ? 0.28 + Math.sin(t * 13 + i) * 0.08 : -0.12;
+        person.c.twist = 0;
         person.rest('L');
         person.rest('R');
       }
@@ -340,19 +442,13 @@ export default class MegaphoneScene extends BaseScene {
 
   onUpdate(dt, t, beat) {
     if (this.gameOver) return;
-    if (this.marker && !this.held) {
-      this.marker.visible = true;
-      const pulse = 1 + Math.sin(t * 3.5) * 0.1;
-      this.marker.scale.set(pulse, pulse, pulse);
-    }
     const age = this.elapsed(t);
-    if (!this.held && age >= PICKUP_AT) this.#pickup();
-    this.#animatePickup(t);
-    if (age >= PAN_AT) this.#animateCamera(age);
     if (!this.blown && age >= BLOW_AT) this.#blow();
+    if (age >= PAN_AT) this.#animateCamera(age, dt, t);
     if (!this.blown) return;
     this.#updateBlast(dt, t, beat);
     this.#updateBand(dt, t, beat);
+    this.#updateProp(dt);
     if (t - this.blowT >= GAME_OVER_AFTER) this.#gameOver();
   }
 }

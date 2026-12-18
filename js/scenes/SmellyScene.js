@@ -93,7 +93,7 @@ export default class SmellyScene extends BaseScene {
     this.#updateVictim(p, age, t, beat, step, k);
     this.#updateCrowd(age, t, beat, step, k);
     this.#updateSmoke(age, brawl, k);
-    this.#updateSparks(age, t, brawl, k);
+    this.#updateSparks(age, brawl, k);
 
     if (age > T.end) this.end();
   }
@@ -371,7 +371,7 @@ export default class SmellyScene extends BaseScene {
     }
   }
 
-  #updateSparks(age, t, brawl, k) {
+  #updateSparks(age, brawl, k) {
     const target = this.target;
     for (let i = 0; i < this.sparks.length; i++) {
       const o = this.sparks[i];

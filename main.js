@@ -1,29 +1,37 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { OutlineEffect } from 'three/addons/effects/OutlineEffect.js';
-import TUNES from './js/data/tunes.js';
-import { STYLE, BONE, NOW, PEOPLE } from './js/data/data.js';
-import { FACES, FACE_DEF, PEOPLE_MAT, SHOCK_FACES } from './js/data/faces.js';
-import { AUTO, AUTO_LOOK } from './js/data/auto.js';
-import { PC, QUAL } from "./js/data/harmony.js";
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { stopBandVoices, trackBandVoice } from './js/audio/BandVoice.js';
+import BED from './js/audio/BED.js';
+import Improviser from './js/audio/improviser.js';
 import Soloist from './js/audio/soloist.js';
 import SusVoice from './js/audio/susvoice.js';
-import Improviser from './js/audio/improviser.js';
-import BED from './js/audio/BED.js';
-import FightScene from './js/scenes/FightScene.js';
-import SmellyScene from './js/scenes/SmellyScene.js';
-import MeteorScene from './js/scenes/MeteorScene.js';
-import BartenderScene from './js/scenes/BartenderScene.js';
-import MegaphoneScene from './js/scenes/MegaphoneScene.js';
-import { stopBandVoices, trackBandVoice } from './js/audio/BandVoice.js';
-import { latheY } from './js/utils/GeomUtils.js';
-import { clamp, clamp01, smooth01, lerp, rateFor, damp, mod12, smoothstep, dampAngle, lerpAngle } from './js/utils/Math.js';
-import { seeded, rand, pick, randi, shuffle } from './js/utils/Random.js';
-import { levelFor, dynGain, dynCut, chordAt } from './js/utils/Sound.js';
-import { parseChord, parseForm, inSet, isChordTone, isGuide, nearestAllowed, nearestPC, stepAllowed } from './js/utils/Harmony.js';
+import { anchor, bar, glowPoints } from './js/build/Objects.js';
+import StageBuilder from './js/build/Stage.js';
+import { AUTO, AUTO_LOOK } from './js/data/auto.js';
+import { BONE, NOW, PEOPLE, STYLE } from './js/data/data.js';
+import { FACE_DEF, FACES, PEOPLE_MAT, SHOCK_FACES } from './js/data/faces.js';
+import { PC, QUAL } from "./js/data/harmony.js";
+import { LAYOUT } from './js/data/LAYOUT.js';
+import TUNES from './js/data/tunes.js';
+import { basicMat, glossMat, metalMat, toonMat } from './js/objects/Material.js';
 import { Person, PERSON_SIDES } from './js/objects/person.js';
-import { M4, V3 } from './js/utils/Vector.js';
+import RBox from './js/objects/RBox.js';
 import ControllablePlayer from './js/player/ControllablePlayer.js';
+import BartenderScene from './js/scenes/BartenderScene.js';
+import FBIScene from './js/scenes/FBIScene.js';
+import FightScene from './js/scenes/FightScene.js';
+import MegaphoneScene from './js/scenes/MegaphoneScene.js';
+import MeteorScene from './js/scenes/MeteorScene.js';
+import SmellyScene from './js/scenes/SmellyScene.js';
+import { cyl, latheY, mesh } from './js/utils/GeomUtils.js';
+import { inSet, isChordTone, isGuide, nearestAllowed, nearestPC, parseChord, parseForm, stepAllowed } from './js/utils/Harmony.js';
+import { clamp, clamp01, damp, dampAngle, lerp, lerpAngle, mod12, rateFor, smooth01, smoothstep } from './js/utils/Math.js';
+import { pick, rand, randi, seeded, shuffle } from './js/utils/Random.js';
+import { chordAt, dynCut, dynGain, levelFor } from './js/utils/Sound.js';
+import { mergeUV } from './js/utils/UV.js';
+import { M4, V3 } from './js/utils/Vector.js';
+import { applyVertexColor, glowPointsVC, toonVC } from './js/utils/Vertex.js';
 
 // ===== 05_style.js =====
 // ===================== 그림체: 셀 셰이딩 + 잉크 외곽선 =====================
@@ -97,170 +105,12 @@ function initStyle(renderer) {
   STYLE.ready = true;
 }
 
-// 외곽선 설정 (thickness는 화면 기준, 0이면 외곽선 없음)
-function outline(mat, thickness = 0.006, color = STYLE.outlineColor) {
-  mat.userData.outlineParameters = {
-    thickness: thickness || 0.0001,
-    color,
-    alpha: 1,
-    visible: thickness > 0,
-    keepAlive: true
-  };
-  return mat;
-}
-
-function toonMat(color, o = {}) {
-  const m = new THREE.MeshToonMaterial({
-    color: new THREE.Color(color),
-    gradientMap: o.soft ? STYLE.gradSoft : STYLE.grad,
-    side: o.side || THREE.FrontSide,
-    map: o.map || null,
-    transparent: !!o.transparent,
-    opacity: o.opacity == null ? 1 : o.opacity
-  });
-  if (o.emissive) {
-    m.emissive = new THREE.Color(o.emissive);
-    m.emissiveIntensity = o.emissiveIntensity == null ? 1 : o.emissiveIntensity;
-  }
-  return outline(m, o.outline == null ? 0.006 : o.outline);
-}
-
-function toonVC(o = {}) {
-  const m = new THREE.MeshToonMaterial({
-    vertexColors: true,
-    gradientMap: o.soft ? STYLE.gradSoft : STYLE.grad,
-    side: o.side || THREE.FrontSide
-  });
-  if (o.emissive) {
-    m.emissive = new THREE.Color(o.emissive);
-    m.emissiveIntensity = o.emissiveIntensity == null ? 1 : o.emissiveIntensity;
-  }
-  return outline(m, o.outline == null ? 0.006 : o.outline);
-}
-// 금속: 나팔 안쪽까지 보이도록 기본 양면
-function metalMat(color, rough = 0.22, o = {}) {
-  const m = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(color),
-    metalness: 1,
-    roughness: rough,
-    envMap: STYLE.env,
-    envMapIntensity: o.env == null ? 1.35 : o.env,
-    side: o.side || THREE.DoubleSide,
-    vertexColors: !!o.vc
-  });
-  return outline(m, o.outline == null ? 0.005 : o.outline);
-}
-// 광택 있는 비금속 (피아노 검정, 래커칠 나무)
-function glossMat(color, rough = 0.18, o = {}) {
-  const m = new THREE.MeshStandardMaterial({
-    color: new THREE.Color(color),
-    metalness: 0,
-    roughness: rough,
-    envMap: STYLE.env,
-    envMapIntensity: o.env == null ? 0.9 : o.env,
-    side: o.side || THREE.FrontSide,
-    vertexColors: !!o.vc
-  });
-  return outline(m, o.outline == null ? 0.006 : o.outline);
-}
-
-function basicMat(color, o = {}) {
-  const m = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(color),
-    transparent: !!o.transparent,
-    opacity: o.opacity == null ? 1 : o.opacity,
-    side: o.side || THREE.FrontSide,
-    depthWrite: o.depthWrite == null ? true : o.depthWrite,
-    blending: o.additive ? THREE.AdditiveBlending : THREE.NormalBlending,
-    map: o.map || null,
-    vertexColors: !!o.vc,
-    fog: o.fog == null ? true : o.fog
-  });
-  return outline(m, o.outline || 0);
-}
-
-// 꼭짓점 색을 입힌 복제본 (병합용). uv는 지움
-function vcol(geo, color, m) {
-  let g = geo.index ? geo.toNonIndexed() : new THREE.BufferGeometry().copy(geo);
-  if (m) g.applyMatrix4(m);
-  for (const k of Object.keys(g.attributes))
-    if (k !== 'position' && k !== 'normal') g.deleteAttribute(k);
-  const c = color instanceof THREE.Color ? color : new THREE.Color(color),
-    n = g.attributes.position.count,
-    a = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) {
-    a[i * 3] = c.r;
-    a[i * 3 + 1] = c.g;
-    a[i * 3 + 2] = c.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(a, 3));
-  return g;
-}
-
 function mergeVC(list) {
   return mergeGeometries(list, false);
-}
-// 모서리 둥근 상자 (가운데 원점)
-const RBOX = new Map();
-
-function rbox(w, h, d, r = 0.02, seg = 3) {
-  const key = w + '|' + h + '|' + d + '|' + r + '|' + seg;
-  let m = RBOX.get(key);
-  if (!m) {
-    m = rboxMake(w, h, d, r, seg);
-    RBOX.set(key, m);
-  }
-  return new THREE.BufferGeometry().copy(m);
-}
-
-function rboxMake(w, h, d, r, seg) {
-  r = Math.min(r, w / 2 - 1e-4, h / 2 - 1e-4);
-  const s = new THREE.Shape(),
-    x = -w / 2,
-    y = -h / 2;
-  s.moveTo(x + r, y);
-  s.lineTo(x + w - r, y);
-  s.quadraticCurveTo(x + w, y, x + w, y + r);
-  s.lineTo(x + w, y + h - r);
-  s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
-  s.lineTo(x + r, y + h);
-  s.quadraticCurveTo(x, y + h, x, y + h - r);
-  s.lineTo(x, y + r);
-  s.quadraticCurveTo(x, y, x + r, y);
-  const bv = Math.min(r, d / 3);
-  const g = new THREE.ExtrudeGeometry(s, {
-    depth: Math.max(1e-4, d - 2 * bv),
-    bevelEnabled: true,
-    bevelThickness: bv,
-    bevelSize: bv * 0.9,
-    bevelSegments: seg,
-    curveSegments: 5
-  });
-  g.translate(0, 0, -(d - 2 * bv) / 2);
-  return g;
 }
 
 function tubeAlong(points, r, seg = 40, rs = 10, closed = false) {
   return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p => V3(p[0], p[1], p[2])), closed, 'catmullrom', 0.2), seg, r, rs, closed);
-}
-// 빛 번짐 스프라이트 (전구·조명 머리)
-let _glowTex = null;
-
-function glowTexture() {
-  if (_glowTex) return _glowTex;
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const g = c.getContext('2d'),
-    gr = g.createRadialGradient(64, 64, 0, 64, 64, 64);
-  gr.addColorStop(0, 'rgba(255,255,255,1)');
-  gr.addColorStop(0.22, 'rgba(255,255,255,0.75)');
-  gr.addColorStop(0.55, 'rgba(255,255,255,0.18)');
-  gr.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = gr;
-  g.fillRect(0, 0, 128, 128);
-  _glowTex = new THREE.CanvasTexture(c);
-  _glowTex.colorSpace = THREE.SRGBColorSpace;
-  return _glowTex;
 }
 
 function canvasTex(w, h, draw, rep) {
@@ -277,71 +127,6 @@ function canvasTex(w, h, draw, rep) {
   }
   return t;
 }
-// 비어 있는 기준점 (손 위치·연주 지점 등)
-function anchor(parent, name, x = 0, y = 0, z = 0) {
-  const g = new THREE.Object3D();
-  g.name = name;
-  g.position.set(x, y, z);
-  parent.add(g);
-  return g;
-}
-
-// ===== 06_layout.js =====
-// ===================== 무대 배치 (미터, y 위) =====================
-// 관객은 -z 쪽. 나는 무대 맨 뒤 단 위에서 관객 쪽(-z)을 본다.
-// yaw: 사람·악기가 바라보는 방향. 0 = +z, PI = -z(관객 쪽)
-const LAYOUT = {
-  stageY: 0.45, // 무대 바닥 높이
-  stage: {
-    x0: -4.8,
-    x1: 4.8,
-    zFront: -3.9,
-    zBack: 2.0
-  },
-  riser: {
-    x: 0,
-    z: 1.0,
-    w: 1.8,
-    d: 1.4,
-    h: 0.42
-  }, // 내 단 (무대 위에 한 단 더)
-  eye: [0, 0.45 + 0.42 + 1.62, 1.05], // 내 눈 (카메라)
-  look: [0, 1.15, -9.5], // 기본 시선
-  room: {
-    x0: -7.6,
-    x1: 7.6,
-    zFront: -15.2,
-    zBack: 2.4,
-    h: 4.8
-  },
-  // 밴드 (발 위치). 실제 값은 화면 보며 조정할 수 있음
-  band: {
-    dr: {
-      pos: [-1.75, 0.45, -1.75],
-      yaw: 2.2
-    }, // 드럼 의자 위치, 무대 가운데 앞쪽을 비스듬히 봄
-    bs: {
-      pos: [-1.05, 0.45, -3.0],
-      yaw: 2.75
-    }, // 베이스 주자
-    tb: {
-      pos: [1.05, 0.45, -3.25],
-      yaw: -2.9
-    }, // 트롬본 (리더)
-    pn: {
-      pos: [2.15, 0.45, -1.55],
-      yaw: -0.3
-    }, // 피아노 의자: 피아니스트는 무대 뒤(나) 쪽을 봄, 피아노 몸통은 오른쪽 뒤로
-  },
-  // 관객 구역 (바닥 y=0)
-  crowd: {
-    standZ: [-4.5, -6.6],
-    standX: [-5.2, 5.2], // 무대 앞에 서서 보는 사람들
-    tableZ: [-7.4, -12.2],
-    tableX: [-6.2, 6.2], // 테이블 손님
-    barZ: -13.9, // 바 카운터 앞
-  },
-};
 
 // ===== 10_audio.js =====
 // ===================== 소리 엔진 =====================
@@ -1934,16 +1719,9 @@ function playVoiceClip(when, o = {}) {
   const list = AE.voiceClips;
   if (!list || !list.length) return false;
   const s = pick(list);
-  playOne(s, null, when, (o.vol || 0.5), AE.buses.cheer, {
-    pan: o.pan || 0
-  });
+  playOne(s, null, when, (o.vol || 0.5), AE.buses.cheer, { pan: o.pan || 0 });
   return true;
 }
-
-// ===== 20_venue.js =====
-// ===================== 공연장: 늦은 오후의 재즈 클럽 (방·무대·객석·바·장식·조명) =====================
-// buildVenue(scene) → VENUE { seats, standSpots, barSpots, bartender, sun, lights, setMood, update }
-// 좌표는 LAYOUT(06_layout.js) 기준. 관객은 -z, 연주자(카메라)는 무대 뒤 단 위에서 -z 를 본다.
 
 // ---------- 캔버스 텍스처 ----------
 function _herringboneTex() {
@@ -1972,108 +1750,6 @@ function _herringboneTex() {
           g.globalAlpha = 1;
         }
   }, [6, 7]);
-}
-
-function _plankTex(base = '#6b3a1c') {
-  const rnd = seeded(5);
-  return canvasTex(512, 256, (g, w, h) => {
-    g.fillStyle = base;
-    g.fillRect(0, 0, w, h);
-    const cols = ['#7a4421', '#6e3b1b', '#86502a', '#653518', '#7f4a26'];
-    for (let y = 0; y < h; y += 32) {
-      let x = -rnd.range(0, 200);
-      while (x < w) {
-        const L = rnd.range(160, 320);
-        g.fillStyle = rnd.pick(cols);
-        g.fillRect(x + 2, y + 2, L - 4, 28);
-        g.globalAlpha = 0.25;
-        g.fillStyle = '#3d1f0c';
-        for (let i = 0; i < 3; i++) g.fillRect(x + rnd.range(0, L), y + rnd.range(4, 28), rnd.range(30, 120), 1);
-        g.globalAlpha = 1;
-        x += L;
-      }
-    }
-  }, [4, 4]);
-}
-
-function _rugTex() {
-  // 차분한 깔개: 짙은 붉은 바탕 + 은은한 마름모 격자 + 가는 금선 테두리 + 작은 메달리온 (연주자 시야 바로 아래라 대비를 낮춤)
-  return canvasTex(1024, 640, (g, w, h) => {
-    g.fillStyle = '#8f1f2a';
-    g.fillRect(0, 0, w, h);
-    g.strokeStyle = '#9c2c36';
-    g.lineWidth = 2;
-    for (let x = -h; x < w + h; x += 44) {
-      g.beginPath();
-      g.moveTo(x, 0);
-      g.lineTo(x + h, h);
-      g.stroke();
-      g.beginPath();
-      g.moveTo(x, h);
-      g.lineTo(x + h, 0);
-      g.stroke();
-    }
-    const border = (inset, col, lw) => {
-      g.strokeStyle = col;
-      g.lineWidth = lw;
-      g.strokeRect(inset, inset, w - inset * 2, h - inset * 2);
-    };
-    border(16, '#c9962c', 5);
-    border(34, '#1f2f6b', 14);
-    border(50, '#c9962c', 3);
-    g.fillStyle = '#c9962c';
-    for (let x = 60; x < w - 40; x += 60)
-      for (const y of [41, h - 41]) {
-        g.beginPath();
-        g.moveTo(x, y - 5);
-        g.lineTo(x + 5, y);
-        g.lineTo(x, y + 5);
-        g.lineTo(x - 5, y);
-        g.fill();
-      }
-    const cx = w / 2,
-      cy = h / 2;
-    g.fillStyle = '#1f2f6b';
-    g.beginPath();
-    g.ellipse(cx, cy, 150, 95, 0, 0, Math.PI * 2);
-    g.fill();
-    g.strokeStyle = '#c9962c';
-    g.lineWidth = 4;
-    g.beginPath();
-    g.ellipse(cx, cy, 128, 78, 0, 0, Math.PI * 2);
-    g.stroke();
-    for (let i = 0; i < 12; i++) {
-      const a = i / 12 * Math.PI * 2;
-      g.fillStyle = '#c9962c';
-      g.beginPath();
-      g.ellipse(cx + Math.cos(a) * 95, cy + Math.sin(a) * 56, 13, 7, a, 0, Math.PI * 2);
-      g.fill();
-    }
-    g.fillStyle = '#8f1f2a';
-    g.beginPath();
-    g.ellipse(cx, cy, 34, 20, 0, 0, Math.PI * 2);
-    g.fill();
-    g.strokeStyle = '#c9962c';
-    g.lineWidth = 3;
-    g.beginPath();
-    g.ellipse(cx, cy, 34, 20, 0, 0, Math.PI * 2);
-    g.stroke();
-    for (const [x, y] of [[150, 130], [w - 150, 130], [150, h - 130], [w - 150, h - 130]]) {
-      g.strokeStyle = '#c9962c';
-      g.lineWidth = 3;
-      g.beginPath();
-      g.moveTo(x, y - 26);
-      g.lineTo(x + 26, y);
-      g.lineTo(x, y + 26);
-      g.lineTo(x - 26, y);
-      g.closePath();
-      g.stroke();
-      g.fillStyle = '#1f2f6b';
-      g.beginPath();
-      g.arc(x, y, 9, 0, Math.PI * 2);
-      g.fill();
-    }
-  });
 }
 
 function _skyTex() {
@@ -2116,7 +1792,7 @@ function _skyTex() {
 // 추상화 4장을 한 장의 아틀라스로 (각 256x320). 글자 없음
 function _artAtlas() {
   const rnd = seeded(21);
-  return canvasTex(1024, 320, (g, W, H) => {
+  return canvasTex(1024, 320, (g, _W, H) => {
     const pals = [
       ['#f2b531', '#e2452b', '#2346b8', '#fbf1dc', '#11806f'],
       ['#ff8a5b', '#1c1f33', '#f6e3c4', '#3aa6b9', '#f2b531'],
@@ -2158,88 +1834,12 @@ function _artAtlas() {
     }
   });
 }
-// 커튼(주름) 텍스처
-function _curtainTex() {
-  return canvasTex(256, 64, (g, w, h) => {
-    for (let x = 0; x < w; x++) {
-      const t = (Math.sin(x / w * Math.PI * 2 * 8) + 1) / 2;
-      const c = new THREE.Color('#8e1a2a').lerp(new THREE.Color('#d8415a'), t * 0.9);
-      g.fillStyle = '#' + c.getHexString();
-      g.fillRect(x, 0, 1, h);
-    }
-  }, [14, 1]);
-}
 
 // ---------- 작은 기하 도우미 (venue 전용) ----------
 function _vm(parts) {
-  return mergeVC(parts.map(p => vcol(p[0], p[1], p[2])));
+  return mergeVC(parts.map(p => applyVertexColor(p[0], p[1], p[2])));
 } // [[geo, color, matrix?], ...] → 꼭짓점색 병합
 
-// 전구·점 조명용 Points (한 번의 드로우콜로 여러 개의 빛 번짐)
-function _glowPoints(positions, color, size, opacity = 0.9) {
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  const m = new THREE.PointsMaterial({
-    map: glowTexture(),
-    color: new THREE.Color(color),
-    size,
-    transparent: true,
-    opacity,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    sizeAttenuation: true
-  });
-  return new THREE.Points(geo, m);
-}
-// 색이 다른 점들을 한 Points 로 (버킷용): items = [{pos:[x,y,z,...], color}]
-function _glowPointsVC(items, size, opacity = 0.85) {
-  const pos = [],
-    col = [],
-    c = new THREE.Color();
-  for (const it of items) {
-    c.set(it.color);
-    for (let i = 0; i < it.pos.length; i += 3) {
-      pos.push(it.pos[i], it.pos[i + 1], it.pos[i + 2]);
-      col.push(c.r, c.g, c.b);
-    }
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  const m = new THREE.PointsMaterial({
-    map: glowTexture(),
-    vertexColors: true,
-    size,
-    transparent: true,
-    opacity,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-    sizeAttenuation: true
-  });
-  return new THREE.Points(geo, m);
-}
-// 소품 그룹(makeAmp 등)을 재질 종류별 버킷에 굽기 — 텍스처 메시는 map 별로 따로 모음
-function _bakeInto(group, BK) {
-  group.updateMatrixWorld(true);
-  group.traverse(o => {
-    if (!o.isMesh) return;
-    const m = o.material,
-      g = o.geometry.clone().applyMatrix4(o.matrixWorld);
-    if (m.map) {
-      const key = m.map.uuid;
-      (BK.textured[key] = BK.textured[key] || {
-        mat: m,
-        geos: []
-      }).geos.push(g);
-      return;
-    }
-    const col = m.color ? '#' + m.color.getHexString() : '#ffffff';
-    if (m.isMeshBasicMaterial) BK.unlit.push([g, col]);
-    else if (m.isMeshStandardMaterial && m.metalness >= 0.5) BK.metal.push([g, col]);
-    else if (m.isMeshStandardMaterial) BK.dark.push([g, col]);
-    else BK.toon.push([g, col]);
-  });
-}
 // 아치 창 윤곽 (아래 y0, 직선 꼭대기 y1, 반원 위로)
 function _archPath(cx, y0, y1, w, path) {
   const r = w / 2;
@@ -2357,18 +1957,18 @@ function buildVenue(scene) {
   const wainH = 1.0,
     railY = 1.0,
     frieze0 = H - 0.42;
-  const wallRun = (len, M, hasWins, wins) => { // 벽 한 면의 가로 장식을 로컬(x 방향 길이) 로 만들어 M 로 배치
-    trim.push([rbox(len, wainH, 0.06, 0.012, 2).translate(0, wainH / 2, 0.03), wal, M]);
-    trim.push([rbox(len, 0.07, 0.1, 0.012, 2).translate(0, railY + 0.035, 0.05), cream, M]);
-    trim.push([rbox(len, 0.42, 0.05, 0.012, 2).translate(0, frieze0 + 0.21, 0.025), cream, M]);
-    trim.push([rbox(len, 0.06, 0.1, 0.012, 2).translate(0, frieze0 - 0.03, 0.05), cream, M]);
-    trim.push([rbox(len, 0.08, 0.04, 0.01, 1).translate(0, 0.04, 0.05), walD, M]); // 걸레받이
+  const wallRun = (len, M) => { // 벽 한 면의 가로 장식을 로컬(x 방향 길이) 로 만들어 M 로 배치
+    trim.push([RBox.create(len, wainH, 0.06, 0.012, 2).translate(0, wainH / 2, 0.03), wal, M]);
+    trim.push([RBox.create(len, 0.07, 0.1, 0.012, 2).translate(0, railY + 0.035, 0.05), cream, M]);
+    trim.push([RBox.create(len, 0.42, 0.05, 0.012, 2).translate(0, frieze0 + 0.21, 0.025), cream, M]);
+    trim.push([RBox.create(len, 0.06, 0.1, 0.012, 2).translate(0, frieze0 - 0.03, 0.05), cream, M]);
+    trim.push([RBox.create(len, 0.08, 0.04, 0.01, 1).translate(0, 0.04, 0.05), walD, M]); // 걸레받이
     // 징두리 패널 몰딩 (사각 테두리) 0.9 m 간격
     for (let u = -len / 2 + 0.55; u < len / 2 - 0.4; u += 0.9) {
-      trim.push([rbox(0.62, 0.03, 0.03, 0.008, 1).translate(u, 0.78, 0.075), walD, M]);
-      trim.push([rbox(0.62, 0.03, 0.03, 0.008, 1).translate(u, 0.22, 0.075), walD, M]);
-      trim.push([rbox(0.03, 0.59, 0.03, 0.008, 1).translate(u - 0.295, 0.5, 0.075), walD, M]);
-      trim.push([rbox(0.03, 0.59, 0.03, 0.008, 1).translate(u + 0.295, 0.5, 0.075), walD, M]);
+      trim.push([RBox.create(0.62, 0.03, 0.03, 0.008, 1).translate(u, 0.78, 0.075), walD, M]);
+      trim.push([RBox.create(0.62, 0.03, 0.03, 0.008, 1).translate(u, 0.22, 0.075), walD, M]);
+      trim.push([RBox.create(0.03, 0.59, 0.03, 0.008, 1).translate(u - 0.295, 0.5, 0.075), walD, M]);
+      trim.push([RBox.create(0.03, 0.59, 0.03, 0.008, 1).translate(u + 0.295, 0.5, 0.075), walD, M]);
     }
   };
   wallRun(W, M4([cx, 0, R.zFront], [0, 0, 0])); // 뒷벽: 안쪽(+z)을 봄
@@ -2383,19 +1983,19 @@ function buildVenue(scene) {
     const r = winW / 2,
       arcY = top;
     // 틀: 두 기둥 + 아치(토러스 반) + 창턱
-    frames.push([rbox(0.09, top - sill, 0.14, 0.015, 2).translate(-r - 0.03, (top + sill) / 2, 0.05), cream, M]);
-    frames.push([rbox(0.09, top - sill, 0.14, 0.015, 2).translate(r + 0.03, (top + sill) / 2, 0.05), cream, M]);
+    frames.push([RBox.create(0.09, top - sill, 0.14, 0.015, 2).translate(-r - 0.03, (top + sill) / 2, 0.05), cream, M]);
+    frames.push([RBox.create(0.09, top - sill, 0.14, 0.015, 2).translate(r + 0.03, (top + sill) / 2, 0.05), cream, M]);
     frames.push([new THREE.TorusGeometry(r + 0.03, 0.05, 8, 24, Math.PI).translate(0, arcY, 0.05), cream, M]);
-    frames.push([rbox(winW + 0.5, 0.08, 0.3, 0.015, 2).translate(0, sill - 0.04, 0.12), cream, M]); // 창턱
-    frames.push([rbox(winW + 0.3, 0.06, 0.08, 0.01, 1).translate(0, sill - 0.11, 0.04), walD, M]); // 창턱 밑 몰딩
+    frames.push([RBox.create(winW + 0.5, 0.08, 0.3, 0.015, 2).translate(0, sill - 0.04, 0.12), cream, M]); // 창턱
+    frames.push([RBox.create(winW + 0.3, 0.06, 0.08, 0.01, 1).translate(0, sill - 0.11, 0.04), walD, M]); // 창턱 밑 몰딩
     // 창살: 세로 1 + 가로 2
-    frames.push([rbox(0.035, top - sill, 0.035, 0.008, 1).translate(0, (top + sill) / 2, -0.1), cream, M]);
-    frames.push([rbox(winW, 0.035, 0.035, 0.008, 1).translate(0, sill + (top - sill) * 0.42, -0.1), cream, M]);
-    frames.push([rbox(winW, 0.035, 0.035, 0.008, 1).translate(0, sill + (top - sill) * 0.78, -0.1), cream, M]);
-    frames.push([rbox(0.035, r, 0.035, 0.008, 1).translate(0, arcY + r / 2, -0.1), cream, M]);
+    frames.push([RBox.create(0.035, top - sill, 0.035, 0.008, 1).translate(0, (top + sill) / 2, -0.1), cream, M]);
+    frames.push([RBox.create(winW, 0.035, 0.035, 0.008, 1).translate(0, sill + (top - sill) * 0.42, -0.1), cream, M]);
+    frames.push([RBox.create(winW, 0.035, 0.035, 0.008, 1).translate(0, sill + (top - sill) * 0.78, -0.1), cream, M]);
+    frames.push([RBox.create(0.035, r, 0.035, 0.008, 1).translate(0, arcY + r / 2, -0.1), cream, M]);
     // 리빌(벽 두께 안쪽 면, 크림): 좌우·아래
-    frames.push([rbox(0.04, top - sill, 0.3, 0.005, 1).translate(-r - 0.02, (top + sill) / 2, -0.15), cream, M]);
-    frames.push([rbox(0.04, top - sill, 0.3, 0.005, 1).translate(r + 0.02, (top + sill) / 2, -0.15), cream, M]);
+    frames.push([RBox.create(0.04, top - sill, 0.3, 0.005, 1).translate(-r - 0.02, (top + sill) / 2, -0.15), cream, M]);
+    frames.push([RBox.create(0.04, top - sill, 0.3, 0.005, 1).translate(r + 0.02, (top + sill) / 2, -0.15), cream, M]);
     // 유리(하늘): 창 모양 Shape, 벽 뒤 0.28 — 기본 재질, 텍스처
     const sh = new THREE.Shape();
     _archPath(0, sill, top, winW + 0.02, sh);
@@ -2474,10 +2074,10 @@ function buildVenue(scene) {
   // ---------- 천장 + 들보(격자) ----------
   BK.shell.push([new THREE.PlaneGeometry(W, D).rotateX(Math.PI / 2).translate(cx, H, cz), '#fff6e4']);
   const beams = [];
-  for (let z = R.zBack - 1.3; z > R.zFront; z -= 2.6) beams.push([rbox(W, 0.3, 0.22, 0.03, 2).translate(cx, H - 0.15, z), wal]);
-  for (const x of [-5.7, -1.9, 1.9, 5.7]) beams.push([rbox(0.16, 0.2, D, 0.03, 2).translate(x, H - 0.4, cz), wal]);
-  beams.push([rbox(W, 0.12, 0.12, 0.02, 1).translate(cx, H - 0.06, R.zFront + 0.06), cream], [rbox(W, 0.12, 0.12, 0.02, 1).translate(cx, H - 0.06, R.zBack - 0.06), cream]);
-  beams.push([rbox(0.12, 0.12, D, 0.02, 1).translate(R.x0 + 0.06, H - 0.06, cz), cream], [rbox(0.12, 0.12, D, 0.02, 1).translate(R.x1 - 0.06, H - 0.06, cz), cream]);
+  for (let z = R.zBack - 1.3; z > R.zFront; z -= 2.6) beams.push([RBox.create(W, 0.3, 0.22, 0.03, 2).translate(cx, H - 0.15, z), wal]);
+  for (const x of [-5.7, -1.9, 1.9, 5.7]) beams.push([RBox.create(0.16, 0.2, D, 0.03, 2).translate(x, H - 0.4, cz), wal]);
+  beams.push([RBox.create(W, 0.12, 0.12, 0.02, 1).translate(cx, H - 0.06, R.zFront + 0.06), cream], [RBox.create(W, 0.12, 0.12, 0.02, 1).translate(cx, H - 0.06, R.zBack - 0.06), cream]);
+  beams.push([RBox.create(0.12, 0.12, D, 0.02, 1).translate(R.x0 + 0.06, H - 0.06, cz), cream], [RBox.create(0.12, 0.12, D, 0.02, 1).translate(R.x1 - 0.06, H - 0.06, cz), cream]);
   BK.wood.push(...beams);
 
   VENUE.root = root;
@@ -2489,7 +2089,7 @@ function buildVenue(scene) {
     wal,
     walD
   };
-  _buildStage(VENUE, root, add);
+  StageBuilder.build(VENUE, root, add);
   _buildAudience(VENUE, add);
   _buildBarAndDecor(VENUE, root, add);
   _buildLights(VENUE, scene, root);
@@ -2524,237 +2124,21 @@ function _finishBuckets(VENUE, root, add) {
   }), false, false, 'unlit');
   for (const key of Object.keys(BK.textured)) {
     const t = BK.textured[key];
-    add(_mergeUV(t.geos), t.mat, false, false, 'textured');
+    add(mergeUV(t.geos), t.mat, false, false, 'textured');
   }
   if (BK.glowS.length) {
-    const p = _glowPointsVC(BK.glowS, 0.5, 0.82);
-    p.name = 'glowSmall';
+    const p = glowPointsVC(BK.glowS, 0.5, 0.82);
+    p.name = 'lowSmall';
     root.add(p);
     VENUE.anim.glowSmall = p;
   }
   if (BK.glowB.length) {
-    const p = _glowPointsVC(BK.glowB, 0.95, 0.72);
+    const p = glowPointsVC(BK.glowB, 0.95, 0.72);
     p.name = 'glowBig';
     root.add(p);
     VENUE.anim.glowBig = p;
   }
   delete VENUE._bk;
-}
-
-// ---------- 무대: 단·연주자 단·깔개·뒤 커튼·소품·조명 트러스 ----------
-function _buildStage(VENUE, root, add) {
-  const ST = LAYOUT.stage,
-    RS = LAYOUT.riser,
-    sy = LAYOUT.stageY,
-    pal = STYLE.pal
-  const sx = (ST.x0 + ST.x1) / 2,
-    sz = (ST.zFront + ST.zBack) / 2,
-    sw = ST.x1 - ST.x0,
-    sd = ST.zBack - ST.zFront;
-  // 단 + 연주자 단 (판자 텍스처, uv 유지해 병합)
-  const plank = toonMat('#ffffff', {
-    map: _plankTex('#6b3a1c'),
-    outline: 0,
-    soft: true
-  });
-  const deck = new THREE.BoxGeometry(sw, sy, sd).translate(sx, sy / 2, sz);
-  const riser = new THREE.BoxGeometry(RS.w, RS.h, RS.d).translate(RS.x, sy + RS.h / 2, RS.z);
-  add(_mergeUV([deck, riser]), plank, true, true, 'stage');
-  // 무대 앞면(관객 쪽) 짙은 패널 + 놋쇠 테두리 (앞 모서리·옆 모서리·단 앞)
-  const face = [
-    [rbox(sw, sy - 0.04, 0.06, 0.01, 1).translate(sx, sy / 2 - 0.02, ST.zFront - 0.02), pal.walnutDark]
-  ];
-  for (let x = ST.x0 + 0.6; x < ST.x1; x += 1.2) face.push([rbox(0.9, sy - 0.16, 0.025, 0.008, 1).translate(x, sy / 2 - 0.02, ST.zFront - 0.055), pal.walnut]);
-  VENUE._bk.wood.push(...face);
-  const brassParts = [
-    new THREE.CylinderGeometry(0.028, 0.028, sw, 12).rotateZ(Math.PI / 2).translate(sx, sy, ST.zFront),
-    new THREE.CylinderGeometry(0.02, 0.02, sd, 10).rotateX(Math.PI / 2).translate(ST.x0, sy, sz),
-    new THREE.CylinderGeometry(0.02, 0.02, sd, 10).rotateX(Math.PI / 2).translate(ST.x1, sy, sz),
-    new THREE.CylinderGeometry(0.022, 0.022, RS.w, 10).rotateZ(Math.PI / 2).translate(RS.x, sy + RS.h, RS.z - RS.d / 2),
-    new THREE.CylinderGeometry(0.018, 0.018, RS.d, 10).rotateX(Math.PI / 2).translate(RS.x - RS.w / 2, sy + RS.h, RS.z),
-    new THREE.CylinderGeometry(0.018, 0.018, RS.d, 10).rotateX(Math.PI / 2).translate(RS.x + RS.w / 2, sy + RS.h, RS.z),
-  ];
-  for (const g of brassParts) VENUE._bk.metal.push([g, pal.brass]);
-  // 깔개 (둥근 사각, 밴드 아래)
-  {
-    const rw = 6.2,
-      rd = 3.3,
-      rr = 0.45,
-      s = new THREE.Shape();
-    s.moveTo(-rw / 2 + rr, -rd / 2);
-    s.lineTo(rw / 2 - rr, -rd / 2);
-    s.quadraticCurveTo(rw / 2, -rd / 2, rw / 2, -rd / 2 + rr);
-    s.lineTo(rw / 2, rd / 2 - rr);
-    s.quadraticCurveTo(rw / 2, rd / 2, rw / 2 - rr, rd / 2);
-    s.lineTo(-rw / 2 + rr, rd / 2);
-    s.quadraticCurveTo(-rw / 2, rd / 2, -rw / 2, rd / 2 - rr);
-    s.lineTo(-rw / 2, -rd / 2 + rr);
-    s.quadraticCurveTo(-rw / 2, -rd / 2, -rw / 2 + rr, -rd / 2);
-    const g = new THREE.ShapeGeometry(s, 8);
-    const uv = g.attributes.uv;
-    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) / rw + 0.5, uv.getY(i) / rd + 0.5);
-    g.rotateX(-Math.PI / 2);
-    g.translate(-0.3, sy + 0.008, -2.45);
-    add(g, toonMat('#ffffff', {
-      map: _rugTex(),
-      outline: 0,
-      soft: true
-    }), false, true, 'rug');
-  }
-  // 무대 뒤 벽 커튼 (진홍 벨벳, 물결 주름) + 금색 밸런스
-  {
-    const cw = 10.4,
-      ch = LAYOUT.room.h - 0.55 - sy,
-      seg = 120,
-      g = new THREE.PlaneGeometry(cw, ch, seg, 1);
-    const p = g.attributes.position;
-    for (let i = 0; i < p.count; i++) p.setZ(i, Math.sin(p.getX(i) * 7.5) * 0.07);
-    g.computeVertexNormals();
-    g.translate(0, sy + ch / 2, LAYOUT.room.zBack - 0.22);
-    add(g, toonMat('#ffffff', {
-      map: _curtainTex(),
-      outline: 0
-    }), false, true, 'curtain');
-    const val = [
-      [rbox(cw + 0.3, 0.42, 0.26, 0.04, 3).translate(0, LAYOUT.room.h - 0.5, LAYOUT.room.zBack - 0.25), '#c9962c']
-    ];
-    for (let x = -cw / 2; x <= cw / 2; x += 0.65) val.push([new THREE.SphereGeometry(0.07, 10, 8).translate(x, LAYOUT.room.h - 0.74, LAYOUT.room.zBack - 0.22), '#f2c14e']);
-    VENUE._bk.metal.push(...val);
-  }
-  // 무대 천장 캐노피: 코발트 패널 + 놋쇠 테두리 + 금색 별 + 매입등 (세로 화면 맨 위에 보이는 천장)
-  {
-    const cz0 = ST.zFront - 0.05,
-      cz1 = LAYOUT.room.zBack,
-      cw = 10.6,
-      cdp = cz1 - cz0,
-      ccz = (cz0 + cz1) / 2,
-      cy = LAYOUT.room.h - 0.015;
-    VENUE._bk.shell.push([new THREE.PlaneGeometry(cw, cdp).rotateX(Math.PI / 2).translate(0, cy, ccz), '#2a4fc4']);
-    const tr = [rbox(cw + 0.2, 0.1, 0.12, 0.02, 1).translate(0, cy - 0.03, cz0), rbox(0.12, 0.1, cdp, 0.02, 1).translate(-cw / 2, cy - 0.03, ccz), rbox(0.12, 0.1, cdp, 0.02, 1).translate(cw / 2, cy - 0.03, ccz)];
-    for (const z of [cz0 + 1.6, cz0 + 3.6, cz0 + 5.6]) tr.push(rbox(cw, 0.06, 0.08, 0.015, 1).translate(0, cy - 0.02, z));
-    for (const g of tr) VENUE._bk.metal.push([g, pal.brass]);
-    const stars = [],
-      rs = seeded(31);
-    const starGeo = (R) => {
-      const sh = new THREE.Shape();
-      for (let i = 0; i < 10; i++) {
-        const a = i / 10 * Math.PI * 2,
-          r = i % 2 ? R * 0.45 : R;
-        i ? sh.lineTo(Math.cos(a) * r, Math.sin(a) * r) : sh.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-      }
-      sh.closePath();
-      return new THREE.ShapeGeometry(sh).rotateX(Math.PI / 2);
-    };
-    for (let i = 0; i < 34; i++) stars.push([starGeo(rs.range(0.05, 0.13)).translate(rs.range(-cw / 2 + 0.4, cw / 2 - 0.4), cy - 0.012, rs.range(cz0 + 0.3, cz1 - 0.3)), rs.pick(['#ffd54a', '#ffe9a0', '#f2b531'])]);
-    VENUE._bk.unlit.push(...stars);
-    const dpos = [];
-    for (const [x, z] of [
-      [-3.2, -2.6],
-      [0, -2.6],
-      [3.2, -2.6],
-      [-3.2, 0.2],
-      [0, 0.2],
-      [3.2, 0.2]
-    ]) {
-      VENUE._bk.unlit.push([new THREE.CylinderGeometry(0.14, 0.14, 0.03, 16).translate(x, cy - 0.01, z), '#fff6dc']);
-      VENUE._bk.metal.push([new THREE.TorusGeometry(0.15, 0.015, 6, 20).rotateX(Math.PI / 2).translate(x, cy - 0.02, z), '#c9962c']);
-      dpos.push(x, cy - 0.06, z);
-    }
-    VENUE._bk.glowB.push({
-      pos: dpos,
-      color: '#ffe6b8'
-    });
-  }
-  // 프로시니엄 헤더: 무대 앞 천장에 걸린 월넛 보 + 놋쇠 몰딩 + 마퀴 전구 (세로 화면 맨 위 천장 띠를 채움)
-  {
-    const hz = ST.zFront - 0.05,
-      hy0 = LAYOUT.room.h - 0.62,
-      hw = 10.6;
-    const hp = [
-      [rbox(hw, 0.62, 0.34, 0.04, 3).translate(0, hy0 + 0.31, hz), pal.walnutDark],
-      [rbox(hw - 0.5, 0.34, 0.06, 0.02, 2).translate(0, hy0 + 0.33, hz + 0.19), pal.walnut]
-    ];
-    for (let x = -hw / 2 + 0.6; x < hw / 2 - 0.3; x += 1.2) hp.push([rbox(0.9, 0.22, 0.04, 0.015, 1).translate(x, hy0 + 0.33, hz + 0.23), '#c9962c']);
-    for (const sx of [-1, 1]) {
-      hp.push([rbox(0.34, LAYOUT.room.h - 0.62 - sy, 0.34, 0.04, 3).translate(sx * (hw / 2 - 0.17), (hy0 + sy) / 2, hz), pal.walnutDark]);
-      hp.push([rbox(0.42, 0.12, 0.42, 0.02, 2).translate(sx * (hw / 2 - 0.17), sy + 0.06, hz), pal.walnut]);
-      hp.push([rbox(0.42, 0.12, 0.42, 0.02, 2).translate(sx * (hw / 2 - 0.17), hy0 - 0.06, hz), pal.walnut]);
-    }
-    VENUE._bk.wood.push(...hp);
-    VENUE._bk.metal.push([rbox(hw + 0.1, 0.07, 0.4, 0.02, 2).translate(0, hy0 - 0.035, hz), pal.brass], [rbox(hw + 0.1, 0.06, 0.4, 0.02, 2).translate(0, hy0 + 0.62, hz), pal.brass]);
-    const mpos = [];
-    for (let x = -hw / 2 + 0.45; x <= hw / 2 - 0.4; x += 0.42) {
-      VENUE._bk.unlit.push([new THREE.SphereGeometry(0.045, 10, 8).translate(x, hy0 - 0.11, hz + 0.1), '#fff2cc']);
-      mpos.push(x, hy0 - 0.11, hz + 0.1);
-    }
-    VENUE._bk.glowS.push({
-      pos: mpos,
-      color: '#ffd890'
-    });
-  }
-  // 소품: 앰프(베이시스트 뒤), 모니터 웨지 3개(앞 가장자리, 가운데 시야 비움), 마이크 스탠드(트롬본 벨 옆)
-  const B = LAYOUT.band;
-  const amp = makeAmp();
-  amp.position.set(-2.55, sy, -2.35);
-  amp.rotation.y = 0.55;
-  _bakeInto(amp, VENUE._bk);
-  for (const [x, z, ry] of [
-    [-2.4, -3.55, 0.15],
-    [1.95, -3.55, -0.1],
-    [3.7, -3.45, -0.35]
-  ]) {
-    const m = makeMonitor();
-    m.position.set(x, sy, z);
-    m.rotation.y = ry;
-    _bakeInto(m, VENUE._bk);
-  }
-  const mic = makeMicStand(1.58, 0.36);
-  mic.position.set(1.2, sy, -3.42);
-  mic.rotation.y = 0.6;
-  _bakeInto(mic, VENUE._bk);
-  // 조명 바 (무대 앞 위, 천장에 붙은 가는 사다리형 파이프 — 프로시니엄 헤더 뒤에 숨어 그리드가 화면을 가르지 않음), 스팟 5개
-  const tz = ST.zFront - 0.42,
-    ty = LAYOUT.room.h - 0.3,
-    tw = 9.0,
-    chrome = [],
-    dark = [],
-    lensPos = [],
-    lensCol = [];
-  for (const dz of [-0.11, 0.11]) chrome.push(new THREE.CylinderGeometry(0.022, 0.022, tw, 8).rotateZ(Math.PI / 2).translate(0, ty, tz + dz));
-  for (let x = -tw / 2 + 0.3; x < tw / 2; x += 0.9) chrome.push(new THREE.CylinderGeometry(0.012, 0.012, 0.22, 6).rotateX(Math.PI / 2).translate(x, ty, tz));
-  for (const x of [-3.6, 0, 3.6]) chrome.push(new THREE.CylinderGeometry(0.02, 0.02, LAYOUT.room.h - ty, 8).translate(x, (LAYOUT.room.h + ty) / 2, tz));
-  const fixtures = [
-    [-3.5, '#ffd27a', [-1.75, 1.2, -1.75]],
-    [-1.7, '#ff79b4', [-1.0, 1.3, -3.0]],
-    [0.1, '#fff1d8', [0.3, 1.4, -3.0]],
-    [1.8, '#7cb3ff', [2.0, 1.2, -1.6]],
-    [3.5, '#ffb15c', [1.1, 1.5, -3.2]]
-  ];
-  VENUE.fixtures = [];
-  for (const [x, col, aim] of fixtures) {
-    const pos = V3(x, ty - 0.3, tz),
-      dir = V3(...aim).sub(pos).normalize();
-    dark.push(_bar([x, ty - 0.02, tz], [x, ty - 0.17, tz], 0.018, 8)); // 클램프
-    const q = new THREE.Quaternion().setFromUnitVectors(V3(0, 1, 0), dir.clone().negate());
-    dark.push(new THREE.CylinderGeometry(0.09, 0.075, 0.28, 16).applyQuaternion(q).translate(pos.x, pos.y, pos.z));
-    dark.push(new THREE.TorusGeometry(0.11, 0.011, 6, 16, Math.PI).rotateX(Math.PI / 2).rotateY(Math.PI / 2).translate(pos.x, pos.y + 0.02, pos.z));
-    const lens = pos.clone().add(dir.clone().multiplyScalar(0.15));
-    lensPos.push(lens.x, lens.y, lens.z);
-    lensCol.push(col);
-    VENUE.fixtures.push({
-      pos,
-      dir,
-      col
-    });
-  }
-  for (const g of chrome) VENUE._bk.dark.push([g, '#3a3238']);
-  for (const g of dark) VENUE._bk.dark.push([g, '#2a2830']);
-  // 렌즈: 색 원판(기본 재질, 꼭짓점색) + 번짐 Points
-  for (const f of VENUE.fixtures) VENUE._bk.unlit.push([new THREE.CircleGeometry(0.076, 20).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V3(0, 0, 1), f.dir)).translate(f.pos.x + f.dir.x * 0.141, f.pos.y + f.dir.y * 0.141, f.pos.z + f.dir.z * 0.141), f.col]);
-  const lensGlow = _glowPoints(lensPos, '#ffe9c0', 0.9, 0.75);
-  lensGlow.name = 'lensGlow';
-  root.add(lensGlow);
-  VENUE.anim.lensGlow = lensGlow;
 }
 
 // ---------- 객석: 테이블·의자·음료·촛불, 서 있는 자리, 바·스툴 ----------
@@ -2860,20 +2244,20 @@ function _buildAudience(VENUE, add) {
     bcx = (bx0 + bx1) / 2,
     bd = 0.66,
     bzc = bz - 0.1; // 앞면 z = bz + 0.23
-  furn.push([rbox(bw, 1.05, bd, 0.03, 3).translate(bcx, 0.525, bzc), pal.walnut]);
-  for (let x = bx0 + 0.25; x < bx1 - 0.1; x += 0.46) furn.push([rbox(0.3, 0.8, 0.03, 0.01, 1).translate(x, 0.55, bzc + bd / 2 + 0.01), pal.walnutDark]);
-  furn.push([rbox(bw + 0.2, 0.07, bd + 0.26, 0.02, 2).translate(bcx, 1.085, bzc + 0.04), '#2a2a33']);
+  furn.push([RBox.create(bw, 1.05, bd, 0.03, 3).translate(bcx, 0.525, bzc), pal.walnut]);
+  for (let x = bx0 + 0.25; x < bx1 - 0.1; x += 0.46) furn.push([RBox.create(0.3, 0.8, 0.03, 0.01, 1).translate(x, 0.55, bzc + bd / 2 + 0.01), pal.walnutDark]);
+  furn.push([RBox.create(bw + 0.2, 0.07, bd + 0.26, 0.02, 2).translate(bcx, 1.085, bzc + 0.04), '#2a2a33']);
   const brassBar = [new THREE.CylinderGeometry(0.025, 0.025, bw - 0.2, 12).rotateZ(Math.PI / 2).translate(bcx, 0.22, bzc + bd / 2 + 0.2), new THREE.CylinderGeometry(0.016, 0.016, bw + 0.2, 10).rotateZ(Math.PI / 2).translate(bcx, 1.125, bzc + bd / 2 + 0.17)];
-  for (let x = bx0 + 0.5; x < bx1; x += 1.6) brassBar.push(_bar([x, 0.22, bzc + bd / 2 + 0.2], [x, 0.0, bzc + bd / 2 + 0.05], 0.014, 8));
+  for (let x = bx0 + 0.5; x < bx1; x += 1.6) brassBar.push(bar([x, 0.22, bzc + bd / 2 + 0.2], [x, 0.0, bzc + bd / 2 + 0.05], 0.014, 8));
   for (const g of brassBar) VENUE._bk.metal.push([g, pal.brass]);
   // 백바: 벽 앞 월넛 장 + 선반 3단 + 백라이트 패널 + 윗장식
   const wz = LAYOUT.room.zFront + 0.26;
-  furn.push([rbox(bw + 0.3, 1.0, 0.5, 0.02, 2).translate(bcx, 0.5, wz), pal.walnut]);
-  furn.push([rbox(bw + 0.5, 0.08, 0.6, 0.015, 1).translate(bcx, 1.04, wz), '#2a2a33']);
-  for (const sx of [bx0 - 0.1, bx1 + 0.1]) furn.push([rbox(0.22, 2.3, 0.4, 0.02, 2).translate(sx, 2.15, wz), pal.walnut]);
-  for (const y of [1.55, 2.05, 2.55]) furn.push([rbox(bw, 0.045, 0.34, 0.01, 1).translate(bcx, y, wz), pal.walnutDark]);
-  furn.push([rbox(bw + 0.6, 0.32, 0.5, 0.03, 2).translate(bcx, 3.42, wz), pal.walnut]);
-  furn.push([rbox(bw + 0.7, 0.06, 0.56, 0.01, 1).translate(bcx, 3.6, wz), pal.brassDark]);
+  furn.push([RBox.create(bw + 0.3, 1.0, 0.5, 0.02, 2).translate(bcx, 0.5, wz), pal.walnut]);
+  furn.push([RBox.create(bw + 0.5, 0.08, 0.6, 0.015, 1).translate(bcx, 1.04, wz), '#2a2a33']);
+  for (const sx of [bx0 - 0.1, bx1 + 0.1]) furn.push([RBox.create(0.22, 2.3, 0.4, 0.02, 2).translate(sx, 2.15, wz), pal.walnut]);
+  for (const y of [1.55, 2.05, 2.55]) furn.push([RBox.create(bw, 0.045, 0.34, 0.01, 1).translate(bcx, y, wz), pal.walnutDark]);
+  furn.push([RBox.create(bw + 0.6, 0.32, 0.5, 0.03, 2).translate(bcx, 3.42, wz), pal.walnut]);
+  furn.push([RBox.create(bw + 0.7, 0.06, 0.56, 0.01, 1).translate(bcx, 3.6, wz), pal.brassDark]);
   VENUE._bk.unlit.push([new THREE.PlaneGeometry(bw - 0.05, 2.2).translate(bcx, 2.2, LAYOUT.room.zFront + 0.08), '#fff0c8']);
   // 병들 (선반 위, 꼭짓점색 토온 + 약한 자체발광)
   const bottles = [],
@@ -2891,7 +2275,7 @@ function _buildAudience(VENUE, add) {
         bottles.push([new THREE.SphereGeometry(r * 1.15, 12, 10).scale(1, 1.2, 1).translate(x, y + r * 1.3, wz + 0.02), c]);
         bottles.push([new THREE.CylinderGeometry(r * 0.3, r * 0.4, h * 0.6, 10).translate(x, y + r * 2.2 + h * 0.3, wz + 0.02), c]);
       } else {
-        bottles.push([rbox(r * 1.8, h, r * 1.2, r * 0.3, 2).translate(x, y + h / 2, wz + 0.02), c]);
+        bottles.push([RBox.create(r * 1.8, h, r * 1.2, r * 0.3, 2).translate(x, y + h / 2, wz + 0.02), c]);
         bottles.push([new THREE.CylinderGeometry(r * 0.35, r * 0.5, 0.07, 10).translate(x, y + h + 0.035, wz + 0.02), c]);
       }
       bottles.push([new THREE.CylinderGeometry(r * 0.42, r * 0.42, 0.025, 10).translate(x, y + h + (kind === 1 ? h * 0.3 + r * 2.2 - h / 2 : 0) + (kind === 0 ? 0.1 : 0.08), wz + 0.02), rnd.pick(['#f2c14e', '#22222a', '#c9452f'])]);
@@ -2920,8 +2304,8 @@ function _buildAudience(VENUE, add) {
     yaw: 0
   };
   // 왼쪽 뒤 벽 앞: 긴 벨벳 뱅킷(장식) + 작은 테이블 2개
-  furn.push([rbox(6.0, 0.45, 0.6, 0.06, 3).translate(-4.0, 0.225, LAYOUT.room.zFront + 0.45), '#b3202c']);
-  furn.push([rbox(6.0, 0.9, 0.18, 0.06, 3).translate(-4.0, 0.75, LAYOUT.room.zFront + 0.2), '#b3202c']);
+  furn.push([RBox.create(6.0, 0.45, 0.6, 0.06, 3).translate(-4.0, 0.225, LAYOUT.room.zFront + 0.45), '#b3202c']);
+  furn.push([RBox.create(6.0, 0.9, 0.18, 0.06, 3).translate(-4.0, 0.75, LAYOUT.room.zFront + 0.2), '#b3202c']);
   for (let x = -6.6; x < -1.5; x += 0.75) furn.push([new THREE.SphereGeometry(0.06, 8, 6).translate(x, 0.85, LAYOUT.room.zFront + 0.3), '#8e1a2a']);
   table(-5.2, LAYOUT.room.zFront + 1.25);
   table(-2.8, LAYOUT.room.zFront + 1.25);
@@ -2970,7 +2354,7 @@ function _buildBarAndDecor(VENUE, root, add) {
         col = rnd.pick(['#2f8f4e', '#3fa85e', '#237a45', '#4cb86a']);
       const ex = Math.cos(a) * lean * h,
         ez = Math.sin(a) * lean * h;
-      leaves.push([_bar([x, y + 0.42 * s, z], [x + ex, y + 0.42 * s + h, z + ez], 0.014 * s, 6), '#2d6b36']);
+      leaves.push([bar([x, y + 0.42 * s, z], [x + ex, y + 0.42 * s + h, z + ez], 0.014 * s, 6), '#2d6b36']);
       const leaf = new THREE.SphereGeometry(0.3 * s, 12, 8).scale(1.7, 0.1, 0.9);
       leaves.push([leaf.rotateZ(rnd.range(0.35, 0.65)).rotateY(-a + Math.PI).translate(x + ex * 1.25, y + 0.42 * s + h + 0.05, z + ez * 1.25), col]);
     }
@@ -3096,7 +2480,7 @@ function _buildBarAndDecor(VENUE, root, add) {
       [new THREE.CylinderGeometry(0.17, 0.2, 0.2, 20).translate(0, 0.0, 0), pal.brassDark],
       [new THREE.SphereGeometry(0.1, 12, 8).scale(1, 0.6, 1).translate(0, -0.1, 0), pal.brass]
     ];
-    for (let i = 0; i < 4; i++) fp.push([rbox(1.1, 0.025, 0.2, 0.03, 2).translate(0.72, -0.02, 0).rotateY(i * Math.PI / 2), pal.walnut]);
+    for (let i = 0; i < 4; i++) fp.push([RBox.create(1.1, 0.025, 0.2, 0.03, 2).translate(0.72, -0.02, 0).rotateY(i * Math.PI / 2), pal.walnut]);
     fan.add(new THREE.Mesh(_vm(fp), M.matBrassVC));
     VENUE.anim.fan = fan;
   }
@@ -3113,10 +2497,10 @@ function _buildBarAndDecor(VENUE, root, add) {
     artGeos.push(g);
     // 틀: 바깥 월넛 네 변 + 안쪽 금색 네 변 (그림은 안쪽에 들어가 보이게 +z 로 0.01)
     const bar4 = (W2, H2, t, dpt, zc, col) => {
-      frames.push([rbox(W2 + 2 * t, t, dpt, 0.006, 1).translate(0, H2 / 2 + t / 2, zc), col, Ma]);
-      frames.push([rbox(W2 + 2 * t, t, dpt, 0.006, 1).translate(0, -H2 / 2 - t / 2, zc), col, Ma]);
-      frames.push([rbox(t, H2, dpt, 0.006, 1).translate(W2 / 2 + t / 2, 0, zc), col, Ma]);
-      frames.push([rbox(t, H2, dpt, 0.006, 1).translate(-W2 / 2 - t / 2, 0, zc), col, Ma]);
+      frames.push([RBox.create(W2 + 2 * t, t, dpt, 0.006, 1).translate(0, H2 / 2 + t / 2, zc), col, Ma]);
+      frames.push([RBox.create(W2 + 2 * t, t, dpt, 0.006, 1).translate(0, -H2 / 2 - t / 2, zc), col, Ma]);
+      frames.push([RBox.create(t, H2, dpt, 0.006, 1).translate(W2 / 2 + t / 2, 0, zc), col, Ma]);
+      frames.push([RBox.create(t, H2, dpt, 0.006, 1).translate(-W2 / 2 - t / 2, 0, zc), col, Ma]);
     };
     bar4(w + 0.08, h + 0.08, 0.07, 0.06, 0.02, pal.walnutDark);
     bar4(w, h, 0.04, 0.03, 0.01, '#f2c14e');
@@ -3212,7 +2596,7 @@ function _buildBarAndDecor(VENUE, root, add) {
     vc: true
   });
   add(_vm(neonPink.concat(neonYellow)), neonMat, false, false, 'neon');
-  const ng = _glowPoints(neonGlow, '#ff9ccc', 0.55, 0.5);
+  const ng = glowPoints(neonGlow, '#ff9ccc', 0.55, 0.5);
   ng.name = 'neonGlow';
   root.add(ng);
   VENUE.anim.neon = {
@@ -3224,8 +2608,8 @@ function _buildBarAndDecor(VENUE, root, add) {
     sconceGlow = [];
   const sc = (x, y, z, rotY) => {
     const Ms = M4([x, y, z], [0, rotY, 0]);
-    sconce.push([rbox(0.12, 0.3, 0.03, 0.01, 1).translate(0, 0, 0.015), pal.brassDark, Ms]);
-    sconce.push([_bar([0, -0.08, 0.02], [0, 0.0, 0.16], 0.012, 8), pal.brass, Ms]);
+    sconce.push([RBox.create(0.12, 0.3, 0.03, 0.01, 1).translate(0, 0, 0.015), pal.brassDark, Ms]);
+    sconce.push([bar([0, -0.08, 0.02], [0, 0.0, 0.16], 0.012, 8), pal.brass, Ms]);
     sconce.push([latheY([
       [0.03, 0],
       [0.11, 0.2],
@@ -3344,62 +2728,6 @@ function _buildLights(VENUE, scene, root) {
   VENUE.setMood(0, 0);
 }
 
-// ===== 22_instruments.js =====
-// ===================== 악기 (실측 미터 단위, 셀 셰이딩용 닫힌 형태) =====================
-// 공용 규칙
-//  - 모든 나팔(벨)은 안팎 이중 벽으로 닫힌 회전체(bellShell) → 어느 쪽에서 봐도 뚫려 보이지 않음.
-//    (OutlineEffect는 뒷면을 검게 밀어내 그리므로, 카메라에 뒷면이 보이는 한 겹짜리 면은 검게 뚫려 보인다)
-//  - 금속: metalMat, 나무: glossMat, 나머지: toonMat/toonVC. 정적 부품은 재질별로 1개 메시로 병합.
-//  - 손 위치·연주 지점은 anchor()로 이름 붙인 빈 Object3D.
-
-// ---------- 이 파일 전용 도우미 ----------
-function _mesh(geo, mat, cast = true, recv = false) {
-  const m = new THREE.Mesh(geo, mat);
-  m.castShadow = cast;
-  m.receiveShadow = recv;
-  return m;
-}
-// uv를 보존한 병합 (텍스처 입힐 때). 모든 조각에 uv가 있어야 함
-function _mergeUV(list) {
-  return mergeGeometries(list.map(g => {
-    let q = g.index ? g.toNonIndexed() : g.clone();
-    for (const k of Object.keys(q.attributes))
-      if (k !== 'position' && k !== 'normal' && k !== 'uv') q.deleteAttribute(k);
-    return q;
-  }), false);
-}
-
-// z축 방향 원기둥 (zc 중심)
-function _cylZ(r, len, x, y, zc, rs = 14, r2) {
-  return new THREE.CylinderGeometry(r, r2 == null ? r : r2, len, rs).rotateX(Math.PI / 2).translate(x, y, zc);
-}
-// x축 방향 원기둥 (xc 중심)
-function _cylX(r, len, xc, y, z, rs = 14, r2) {
-  return new THREE.CylinderGeometry(r, r2 == null ? r : r2, len, rs).rotateZ(Math.PI / 2).translate(xc, y, z);
-}
-// y축 방향 원기둥 (yc 중심)
-function _cylY(r, len, x, yc, z, rs = 14, r2) {
-  return new THREE.CylinderGeometry(r, r2 == null ? r : r2, len, rs).translate(x, yc, z);
-}
-
-// 두 점을 잇는 막대 (양 끝에 살짝 두꺼운 플랜지 선택)
-function _bar(a, b, r, rs = 10, flange = 0) {
-  const A = V3(...a),
-    B = V3(...b),
-    d = B.clone().sub(A),
-    len = d.length();
-  const g = new THREE.CylinderGeometry(r, r, len, rs);
-  const list = [g];
-  if (flange) {
-    list.push(new THREE.CylinderGeometry(r * 1.7, r * 1.7, flange, rs).translate(0, len / 2 - flange / 2, 0));
-    list.push(new THREE.CylinderGeometry(r * 1.7, r * 1.7, flange, rs).translate(0, -len / 2 + flange / 2, 0));
-  }
-  const geo = mergeGeometries(list.map(q => q.toNonIndexed()), false);
-  const q = new THREE.Quaternion().setFromUnitVectors(V3(0, 1, 0), d.clone().normalize());
-  geo.applyQuaternion(q);
-  geo.translate((A.x + B.x) / 2, (A.y + B.y) / 2, (A.z + B.z) / 2);
-  return geo;
-}
 // U자 굽이 (반토러스). plane: 'yz' = 수직면(x 고정)에서 ±z 쪽으로 불룩, 'xy' = 수직면(z 고정)에서 ±x 쪽으로 불룩
 // 중심 c=[x,y,z], 반지름 R(두 다리 사이 거리/2), 관 반지름 r, dir = 불룩한 방향 부호
 function _uBend(plane, c, R, r, dir = -1, rs = 10, ts = 14) {
@@ -3455,7 +2783,7 @@ function mouthpieceGeo(rimR, cupDepth, shankLen, shankR, seg = 24) {
 }
 // 관 끝 장식 고리(페룰)
 function _ferruleZ(r, len, x, y, zc, rs = 16) {
-  return _cylZ(r, len, x, y, zc, rs);
+  return cyl("z", r, len, x, y, zc, rs);
 }
 
 // =====================================================================
@@ -3481,18 +2809,18 @@ function makeTrumpet() {
     rc = 0.0118; // 밸브 1·2·3 z 위치 (1번이 입 쪽)
   // 밸브 몸통 + 위아래 캡
   for (const z of vz) {
-    B.push(_cylY(rc, 0.11, 0, -0.003, z, 22));
-    B.push(_cylY(0.0138, 0.012, 0, 0.058, z, 22)); // 위 캡
-    B.push(_cylY(0.0138, 0.012, 0, -0.064, z, 22)); // 아래 캡
+    B.push(cyl("y", rc, 0.11, 0, -0.003, z, 22));
+    B.push(cyl("y", 0.0138, 0.012, 0, 0.058, z, 22)); // 위 캡
+    B.push(cyl("y", 0.0138, 0.012, 0, -0.064, z, 22)); // 아래 캡
     B.push(new THREE.SphereGeometry(0.0105, 14, 8).scale(1, 0.45, 1).translate(0, -0.072, z)); // 아래 캡 둥근 끝
   }
   // 벨 관 (왼쪽 위): 뒤쪽 굽이(백 보우)에서 앞으로
   const bx = -0.017,
     by = 0.040,
     rb = 0.0088;
-  B.push(_cylZ(rb, 0.105, bx, by, 0.085 - 0.0525, 16)); // z 0.085 → -0.02
+  B.push(cyl("z", rb, 0.105, bx, by, 0.085 - 0.0525, 16)); // z 0.085 → -0.02
   B.push(_uBend('yz', [bx, (by + -0.016) / 2, 0.085], (by + 0.016) / 2, rb, +1, 10, 16)); // 뒤 굽이 (+z 쪽으로 불룩)
-  B.push(_cylZ(rb, 0.085 - 0.028, bx, -0.016, (0.085 + 0.028) / 2, 16)); // 아래 다리: 1번 밸브 → 뒤
+  B.push(cyl("z", rb, 0.085 - 0.028, bx, -0.016, (0.085 + 0.028) / 2, 16)); // 아래 다리: 1번 밸브 → 뒤
   // 벨: 목 z=-0.02 → 테두리 z=-0.215 (길이 0.195, 테두리 반지름 0.062)
   B.push(bellShell(0.195, rb, 0.062, 3.0, 0.0022, 56, 30).translate(bx, by, -0.02));
   B.push(_ferruleZ(rb * 1.25, 0.012, bx, by, -0.018, 16));
@@ -3501,33 +2829,33 @@ function makeTrumpet() {
     ly = 0.012,
     rl = 0.0078,
     ty = -0.034;
-  B.push(_cylZ(rl, 0.205 + 0.05, lx, ly, (0.205 - 0.05) / 2, 14)); // z 0.205 → -0.05
-  B.push(_cylZ(0.0098, 0.04, lx, ly, 0.185, 16)); // 리시버
-  B.push(_cylZ(0.0115, 0.006, lx, ly, 0.206, 16)); // 리시버 끝 고리
+  B.push(cyl("z", rl, 0.205 + 0.05, lx, ly, (0.205 - 0.05) / 2, 14)); // z 0.205 → -0.05
+  B.push(cyl("z", 0.0098, 0.04, lx, ly, 0.185, 16)); // 리시버
+  B.push(cyl("z", 0.0115, 0.006, lx, ly, 0.206, 16)); // 리시버 끝 고리
   // 튜닝 슬라이드 (조금 굵음): 두 다리 z -0.05 → -0.105 + U
-  B.push(_cylZ(0.0086, 0.06, lx, ly, -0.078, 14));
-  B.push(_cylZ(0.0086, 0.06, lx, ty, -0.078, 14));
+  B.push(cyl("z", 0.0086, 0.06, lx, ly, -0.078, 14));
+  B.push(cyl("z", 0.0086, 0.06, lx, ty, -0.078, 14));
   B.push(_uBend('yz', [lx, (ly + ty) / 2, -0.105], (ly - ty) / 2, 0.0086, -1, 10, 16));
   B.push(_ferruleZ(0.0105, 0.01, lx, ly, -0.05, 16));
   B.push(_ferruleZ(0.0105, 0.01, lx, ty, -0.05, 16));
-  B.push(_cylZ(rl, 0.05 - 0.028 + 0.006, lx, ty, (-0.05 - 0.028) / 2 + 0.003, 14)); // 아래 다리 → 3번 밸브
-  B.push(_bar([lx, ly - 0.004, -0.09], [lx, ty + 0.004, -0.09], 0.0022, 8, 0.002)); // 슬라이드 가로 버팀
+  B.push(cyl("z", rl, 0.05 - 0.028 + 0.006, lx, ty, (-0.05 - 0.028) / 2 + 0.003, 14)); // 아래 다리 → 3번 밸브
+  B.push(bar([lx, ly - 0.004, -0.09], [lx, ty + 0.004, -0.09], 0.0022, 8, 0.002)); // 슬라이드 가로 버팀
   // 밸브 슬라이드들 (두 다리 + U). 1번: 뒤(+z), 2번: 오른쪽(+x), 3번: 앞(-z)
   const sy1 = -0.028,
     sy2 = -0.052,
     rs = 0.0062,
     R = (sy1 - sy2) / 2,
     yc = (sy1 + sy2) / 2;
-  B.push(_cylZ(rs, 0.105 - 0.028, 0, sy1, (0.105 + 0.028) / 2, 12));
-  B.push(_cylZ(rs, 0.105 - 0.028, 0, sy2, (0.105 + 0.028) / 2, 12));
+  B.push(cyl("z", rs, 0.105 - 0.028, 0, sy1, (0.105 + 0.028) / 2, 12));
+  B.push(cyl("z", rs, 0.105 - 0.028, 0, sy2, (0.105 + 0.028) / 2, 12));
   B.push(_uBend('yz', [0, yc, 0.105], R, rs, +1, 10, 14));
-  B.push(_cylX(rs, 0.04, 0.02, sy1, 0, 12));
-  B.push(_cylX(rs, 0.04, 0.02, sy2, 0, 12));
+  B.push(cyl("x", rs, 0.04, 0.02, sy1, 0, 12));
+  B.push(cyl("x", rs, 0.04, 0.02, sy2, 0, 12));
   B.push(_uBend('xy', [0.04, yc, 0], R, rs, +1, 10, 14));
-  B.push(_cylZ(rs, 0.135 - 0.028, 0, sy1, -(0.135 + 0.028) / 2, 12));
-  B.push(_cylZ(rs, 0.135 - 0.028, 0, sy2, -(0.135 + 0.028) / 2, 12));
+  B.push(cyl("z", rs, 0.135 - 0.028, 0, sy1, -(0.135 + 0.028) / 2, 12));
+  B.push(cyl("z", rs, 0.135 - 0.028, 0, sy2, -(0.135 + 0.028) / 2, 12));
   B.push(_uBend('yz', [0, yc, -0.135], R, rs, -1, 10, 14));
-  for (const z of [0.07, -0.07, -0.115]) B.push(_bar([0, sy1 - 0.002, z], [0, sy2 + 0.002, z], 0.002, 8, 0.0015)); // 슬라이드 버팀
+  for (const z of [0.07, -0.07, -0.115]) B.push(bar([0, sy1 - 0.002, z], [0, sy2 + 0.002, z], 0.002, 8, 0.0015)); // 슬라이드 버팀
   // 3번 슬라이드 고리, 1번 엄지 안장
   B.push(new THREE.TorusGeometry(0.0105, 0.0017, 8, 20).translate(0, sy1 + 0.0105 + 0.004, -0.1));
   {
@@ -3538,35 +2866,35 @@ function makeTrumpet() {
   // 새끼손가락 고리 (리드파이프 위, 밸브 앞)
   B.push(new THREE.TorusGeometry(0.0095, 0.0016, 8, 14, Math.PI).rotateY(Math.PI / 2).translate(lx, ly + 0.004, -0.045));
   // 버팀대: 벨관 ↔ 리드파이프
-  B.push(_bar([bx + 0.005, by - 0.004, -0.075], [lx - 0.004, ly + 0.004, -0.075], 0.0028, 8, 0.0025));
-  B.push(_bar([bx + 0.005, by - 0.004, 0.06], [lx - 0.004, ly + 0.004, 0.06], 0.0028, 8, 0.0025));
-  B.push(_bar([bx + 0.003, -0.016 + 0.003, 0.1], [lx - 0.003, ly - 0.003, 0.1], 0.0024, 8, 0.002)); // 뒤 굽이 아래다리 ↔ 리드파이프
+  B.push(bar([bx + 0.005, by - 0.004, -0.075], [lx - 0.004, ly + 0.004, -0.075], 0.0028, 8, 0.0025));
+  B.push(bar([bx + 0.005, by - 0.004, 0.06], [lx - 0.004, ly + 0.004, 0.06], 0.0028, 8, 0.0025));
+  B.push(bar([bx + 0.003, -0.016 + 0.003, 0.1], [lx - 0.003, ly - 0.003, 0.1], 0.0024, 8, 0.002)); // 뒤 굽이 아래다리 ↔ 리드파이프
   // 워터키 (튜닝 슬라이드 U 아래, 3번 슬라이드 U 아래): 레버 + 코르크 컵
   const wk = (x, y, z) => {
-    B.push(rbox(0.006, 0.004, 0.03, 0.0015, 1).translate(x, y, z));
-    B.push(_cylY(0.0045, 0.004, x, y - 0.002, z + 0.012, 10));
+    B.push(RBox.create(0.006, 0.004, 0.03, 0.0015, 1).translate(x, y, z));
+    B.push(cyl("y", 0.0045, 0.004, x, y - 0.002, z + 0.012, 10));
   };
   wk(lx, ty - 0.0105, -0.095);
   wk(0, sy2 - 0.0085, -0.12);
-  const body = _mesh(mergeVC(B.map(q => vcol(q, '#ffffff'))), brass);
+  const body = mesh(mergeVC(B.map(q => applyVertexColor(q, '#ffffff'))), brass);
   body.name = 'trumpetBrass';
   g.add(body);
   // 마우스피스 (은색): 림이 +z 끝 (z=0.268)
   const mp = mouthpieceGeo(0.0135, 0.014, 0.065, 0.0062, 24).rotateX(Math.PI / 2).translate(lx, ly, 0.268);
-  g.add(_mesh(mp, silver));
+  g.add(mesh(mp, silver));
   // 코르크 두 개 (워터키 컵)
-  g.add(_mesh(mergeVC([vcol(_cylY(0.0035, 0.003, lx, ty - 0.0105 - 0.0035, -0.083, 8), '#ffffff'), vcol(_cylY(0.0035, 0.003, 0, sy2 - 0.0085 - 0.0035, -0.108, 8), '#ffffff')]), cork));
+  g.add(mesh(mergeVC([applyVertexColor(cyl("y", 0.0035, 0.003, lx, ty - 0.0105 - 0.0035, -0.083, 8), '#ffffff'), applyVertexColor(cyl("y", 0.0035, 0.003, 0, sy2 - 0.0085 - 0.0035, -0.108, 8), '#ffffff')]), cork));
   // 밸브 버튼 (눌러서 내려가는 부분): 줄기 + 놋쇠 고리 + 진주 단추
   g.userData.valves = [];
   for (const z of vz) {
     const v = new THREE.Object3D();
     v.position.set(0, 0.064, z);
     g.add(v);
-    const stem = _mesh(_cylY(0.003, 0.02, 0, 0.01, 0, 10), brass);
+    const stem = mesh(cyl("y", 0.003, 0.02, 0, 0.01, 0, 10), brass);
     v.add(stem);
-    const ring = _mesh(mergeVC([vcol(_cylY(0.0108, 0.004, 0, 0.0205, 0, 20), '#ffffff'), vcol(new THREE.TorusGeometry(0.0096, 0.0016, 8, 20).rotateX(Math.PI / 2).translate(0, 0.0245, 0), '#ffffff')]), brass);
+    const ring = mesh(mergeVC([applyVertexColor(cyl("y", 0.0108, 0.004, 0, 0.0205, 0, 20), '#ffffff'), applyVertexColor(new THREE.TorusGeometry(0.0096, 0.0016, 8, 20).rotateX(Math.PI / 2).translate(0, 0.0245, 0), '#ffffff')]), brass);
     v.add(ring);
-    const cap = _mesh(latheY([
+    const cap = mesh(latheY([
       [0.0001, 0.0225],
       [0.0082, 0.0225],
       [0.0095, 0.0245],
@@ -3613,15 +2941,15 @@ function makeTrombone() {
   const B = [];
   // --- 고정 슬라이드(안쪽 관) 두 개: z 0.02 → -0.72, 끝에 스타킹(살짝 굵음)
   for (const y of [0, -S]) {
-    B.push(_cylZ(rIn, 0.74, 0, y, -0.35, 14));
-    B.push(_cylZ(rIn * 1.18, 0.09, 0, y, -0.675, 14)); // 스타킹
+    B.push(cyl("z", rIn, 0.74, 0, y, -0.35, 14));
+    B.push(cyl("z", rIn * 1.18, 0.09, 0, y, -0.675, 14)); // 스타킹
   }
-  B.push(_cylZ(0.0105, 0.05, 0, 0, -0.005, 16)); // 마우스피스 리시버
-  B.push(_cylZ(0.0125, 0.006, 0, 0, 0.018, 16));
-  B.push(_cylZ(0.0115, 0.028, 0, -S, 0.0, 16)); // 슬라이드 리시버 (벨 섹션 연결) + 잠금 고리
-  B.push(_cylZ(0.0135, 0.008, 0, -S, 0.012, 16));
-  B.push(_bar([0, -0.004, -0.085], [0, -S + 0.004, -0.085], 0.0032, 10, 0.003)); // 안쪽 슬라이드 버팀대 (왼손)
-  B.push(_bar([0, -0.004, -0.03], [0, -S + 0.004, -0.03], 0.0025, 10, 0.0025));
+  B.push(cyl("z", 0.0105, 0.05, 0, 0, -0.005, 16)); // 마우스피스 리시버
+  B.push(cyl("z", 0.0125, 0.006, 0, 0, 0.018, 16));
+  B.push(cyl("z", 0.0115, 0.028, 0, -S, 0.0, 16)); // 슬라이드 리시버 (벨 섹션 연결) + 잠금 고리
+  B.push(cyl("z", 0.0135, 0.008, 0, -S, 0.012, 16));
+  B.push(bar([0, -0.004, -0.085], [0, -S + 0.004, -0.085], 0.0032, 10, 0.003)); // 안쪽 슬라이드 버팀대 (왼손)
+  B.push(bar([0, -0.004, -0.03], [0, -S + 0.004, -0.03], 0.0025, 10, 0.0025));
   // --- 넥파이프: 아래 슬라이드 관 리시버에서 왼쪽 위로 휘어 뒤(+z)로
   B.push(tubeAlong([
     [0, -S, 0.02],
@@ -3633,29 +2961,29 @@ function makeTrombone() {
   // --- 튜닝 슬라이드 (뒤 굽이, 머리 뒤로 넘어감): 두 다리 + 크룩
   const Rc = (byy - nyy) / 2,
     yc = (byy + nyy) / 2;
-  B.push(_cylZ(0.0092, 0.12, bxx, nyy, zCrook - 0.06, 14));
-  B.push(_cylZ(0.0092, 0.12, bxx, byy, zCrook - 0.06, 14));
+  B.push(cyl("z", 0.0092, 0.12, bxx, nyy, zCrook - 0.06, 14));
+  B.push(cyl("z", 0.0092, 0.12, bxx, byy, zCrook - 0.06, 14));
   B.push(_uBend('yz', [bxx, yc, zCrook], Rc, 0.0092, +1, 12, 20));
   B.push(_ferruleZ(0.011, 0.012, bxx, nyy, zCrook - 0.12, 16));
   B.push(_ferruleZ(0.011, 0.012, bxx, byy, zCrook - 0.12, 16));
-  B.push(_bar([bxx, nyy + 0.005, zCrook - 0.02], [bxx, byy - 0.005, zCrook - 0.02], 0.0028, 8, 0.0025)); // 크룩 버팀
+  B.push(bar([bxx, nyy + 0.005, zCrook - 0.02], [bxx, byy - 0.005, zCrook - 0.02], 0.0028, 8, 0.0025)); // 크룩 버팀
   // 균형추 (튜닝 슬라이드 크룩 위 작은 통)
-  B.push(_cylZ(0.016, 0.03, bxx, byy, zCrook - 0.03, 16));
+  B.push(cyl("z", 0.016, 0.03, bxx, byy, zCrook - 0.03, 16));
   // --- 벨 관: 뒤 굽이에서 앞으로, 서서히 굵어지다 벨 목으로
-  B.push(_cylZ(0.0085, 0.24 + 0.13, bxx, byy, (zCrook - 0.12 - 0.13) / 2, 14, 0.011)); // z 0.13 → -0.13 (테이퍼)
-  B.push(_cylZ(0.011, 0.06, bxx, byy, -0.15, 16, 0.014)); // z -0.12 → -0.18 목
+  B.push(cyl("z", 0.0085, 0.24 + 0.13, bxx, byy, (zCrook - 0.12 - 0.13) / 2, 14, 0.011)); // z 0.13 → -0.13 (테이퍼)
+  B.push(cyl("z", 0.011, 0.06, bxx, byy, -0.15, 16, 0.014)); // z -0.12 → -0.18 목
   B.push(bellShell(0.27, 0.014, 0.11, 2.5, 0.0024, 64, 32).translate(bxx, byy, -0.18)); // 테두리 z=-0.45
   B.push(_ferruleZ(0.0125, 0.012, bxx, byy, -0.118, 16));
   // --- 벨 버팀대 두 개 (벨 관 ↔ 넥파이프), 슬라이드 섹션 ↔ 벨 섹션 연결 버팀
-  B.push(_bar([bxx, byy - 0.006, 0.0], [bxx, nyy + 0.006, 0.0], 0.0032, 10, 0.003));
-  B.push(_bar([bxx, byy - 0.006, 0.17], [bxx, nyy + 0.006, 0.17], 0.0028, 10, 0.0025));
-  B.push(_bar([bxx + 0.005, byy - 0.004, -0.08], [0, 0.004, -0.08], 0.0028, 10, 0.0025)); // 벨 관 ↔ 위 슬라이드 관 (왼손 엄지 자리)
-  B.push(_bar([bxx + 0.004, nyy - 0.004, 0.02], [-0.004, -S + 0.006, 0.02], 0.0026, 10, 0.0025));
-  const body = _mesh(mergeVC(B.map(q => vcol(q, '#ffffff'))), brass);
+  B.push(bar([bxx, byy - 0.006, 0.0], [bxx, nyy + 0.006, 0.0], 0.0032, 10, 0.003));
+  B.push(bar([bxx, byy - 0.006, 0.17], [bxx, nyy + 0.006, 0.17], 0.0028, 10, 0.0025));
+  B.push(bar([bxx + 0.005, byy - 0.004, -0.08], [0, 0.004, -0.08], 0.0028, 10, 0.0025)); // 벨 관 ↔ 위 슬라이드 관 (왼손 엄지 자리)
+  B.push(bar([bxx + 0.004, nyy - 0.004, 0.02], [-0.004, -S + 0.006, 0.02], 0.0026, 10, 0.0025));
+  const body = mesh(mergeVC(B.map(q => applyVertexColor(q, '#ffffff'))), brass);
   body.name = 'tromboneBrass';
   g.add(body);
   // 마우스피스 (은색): 림이 z=0 (+z 방향으로 컵이 열림), 생크는 -z 로 리시버 안으로
-  g.add(_mesh(mouthpieceGeo(0.0175, 0.02, 0.08, 0.0075, 26).rotateX(Math.PI / 2), silver));
+  g.add(mesh(mouthpieceGeo(0.0175, 0.02, 0.08, 0.0075, 26).rotateX(Math.PI / 2), silver));
   // --- 움직이는 바깥 슬라이드 (1포지션 기준): 두 관 z -0.11 → -0.75, 끝 크룩, 범퍼, 버팀대(오른손), 워터키
   const sl = new THREE.Group();
   sl.name = 'slide';
@@ -3663,15 +2991,15 @@ function makeTrombone() {
   g.userData.slide = sl;
   const Ssl = [];
   for (const y of [0, -S]) {
-    Ssl.push(_cylZ(rOut, 0.64, 0, y, -0.43, 14));
-    Ssl.push(_cylZ(rOut * 1.3, 0.014, 0, y, -0.115, 16));
+    Ssl.push(cyl("z", rOut, 0.64, 0, y, -0.43, 14));
+    Ssl.push(cyl("z", rOut * 1.3, 0.014, 0, y, -0.115, 16));
   }
   Ssl.push(_uBend('yz', [0, -S / 2, -0.75], S / 2, rOut, -1, 12, 20));
-  Ssl.push(_bar([0, -0.004, -0.2], [0, -S + 0.004, -0.2], 0.0032, 10, 0.003)); // 바깥 슬라이드 버팀대 (오른손)
-  Ssl.push(rbox(0.006, 0.004, 0.034, 0.0015, 1).translate(0, -S - 0.011, -0.7));
-  Ssl.push(_cylY(0.005, 0.004, 0, -S - 0.013, -0.69, 10)); // 워터키
-  sl.add(_mesh(mergeVC(Ssl.map(q => vcol(q, '#ffffff'))), brass));
-  sl.add(_mesh(_cylZ(0.012, 0.012, 0, -S / 2, -0.788, 14), rubber)); // 슬라이드 범퍼
+  Ssl.push(bar([0, -0.004, -0.2], [0, -S + 0.004, -0.2], 0.0032, 10, 0.003)); // 바깥 슬라이드 버팀대 (오른손)
+  Ssl.push(RBox.create(0.006, 0.004, 0.034, 0.0015, 1).translate(0, -S - 0.011, -0.7));
+  Ssl.push(cyl("y", 0.005, 0.004, 0, -S - 0.013, -0.69, 10)); // 워터키
+  sl.add(mesh(mergeVC(Ssl.map(q => applyVertexColor(q, '#ffffff'))), brass));
+  sl.add(mesh(cyl("z", 0.012, 0.012, 0, -S / 2, -0.788, 14), rubber)); // 슬라이드 범퍼
   anchor(sl, 'gripR', 0.0, -S / 2, -0.2);
   anchor(g, 'gripL', -0.022, -0.012, -0.05);
   anchor(g, 'mouth', 0, 0, 0);
@@ -3814,7 +3142,7 @@ function makeDoubleBass() {
   });
   bodyGeo.translate(0, yBot, -depth / 2);
   const zF = depth / 2 + bev; // 앞판 평평한 면 z
-  const body = _mesh(_colorByNormal(bodyGeo, '#e39a4c', '#b8652c', '#c4702f'), woodVC, true, true);
+  const body = mesh(_colorByNormal(bodyGeo, '#e39a4c', '#b8652c', '#c4702f'), woodVC, true, true);
   body.name = 'bassBody';
   g.add(body);
   // --- 검정 부품(에보니): 퍼플링(앞·뒤 테두리 선), f홀, 지판, 테일피스, 새들, 엔드핀 소켓, 너트
@@ -3860,7 +3188,7 @@ function makeDoubleBass() {
   fb.applyQuaternion(qFB);
   fb.translate(P0.x, P0.y, P0.z);
   E.push(fb);
-  E.push(rbox(0.056, 0.012, 0.022, 0.004, 2).applyQuaternion(qFB).translate(P1.x, P1.y + 0.004, P1.z + 0.004)); // 너트
+  E.push(RBox.create(0.056, 0.012, 0.022, 0.004, 2).applyQuaternion(qFB).translate(P1.x, P1.y + 0.004, P1.z + 0.004)); // 너트
   // 테일피스 (위가 넓음), 테일거트, 새들, 엔드핀 소켓
   const tpShape = new THREE.Shape();
   tpShape.moveTo(-0.028, 0);
@@ -3879,18 +3207,18 @@ function makeDoubleBass() {
   tp.rotateX(-0.14);
   tp.translate(0, yBot + 0.08, zF + 0.028);
   E.push(tp);
-  E.push(rbox(0.07, 0.03, 0.03, 0.008, 2).translate(0, yBot + 0.004, zF - 0.004)); // 새들
-  E.push(_cylY(0.024, 0.05, 0, yBot - 0.012, 0, 18, 0.02)); // 엔드핀 소켓
-  g.add(_mesh(mergeVC(E.map(q => vcol(q, '#ffffff'))), ebony));
+  E.push(RBox.create(0.07, 0.03, 0.03, 0.008, 2).translate(0, yBot + 0.004, zF - 0.004)); // 새들
+  E.push(cyl("y", 0.024, 0.05, 0, yBot - 0.012, 0, 18, 0.02)); // 엔드핀 소켓
+  g.add(mesh(mergeVC(E.map(q => applyVertexColor(q, '#ffffff'))), ebony));
   // --- 단풍나무 부품: 넥·힐, 페그박스, 스크롤(소용돌이), 브리지
   const Mp = [];
   {
-    const neck = rbox(0.05, 0.4, 0.042, 0.018, 3).applyQuaternion(qFB),
+    const neck = RBox.create(0.05, 0.4, 0.042, 0.018, 3).applyQuaternion(qFB),
       mid = P0.clone().lerp(P1, 0.72),
       off = nrm.clone().multiplyScalar(-0.047);
     Mp.push(neck.translate(mid.x + off.x, mid.y + off.y, mid.z + off.z));
   }
-  Mp.push(rbox(0.062, 0.1, 0.17, 0.028, 3).translate(0, yBot + L, zF - 0.03)); // 힐 블록 (넥 → 몸통 위 테두리)
+  Mp.push(RBox.create(0.062, 0.1, 0.17, 0.028, 3).translate(0, yBot + L, zF - 0.03)); // 힐 블록 (넥 → 몸통 위 테두리)
   // 페그박스: 너트 위, 뒤로 더 꺾임
   const pbDir = V3(0, 0.955, -0.3).normalize(),
     qPB = new THREE.Quaternion().setFromUnitVectors(V3(0, 1, 0), pbDir),
@@ -3985,26 +3313,26 @@ function makeDoubleBass() {
   brG.rotateX(Math.PI / 2);
   brG.translate(0, yBot + 0.5 + 0.009, zF - 0.002);
   Mp.push(brG);
-  g.add(_mesh(mergeVC(Mp.map(q => vcol(q, '#ffffff'))), maple));
+  g.add(mesh(mergeVC(Mp.map(q => applyVertexColor(q, '#ffffff'))), maple));
   // --- 줄감개 (놋쇠): 페그박스 양옆에 2개씩 — 판, 웜 기어, 축, 납작 키
   const T = [];
   for (const s of [-1, 1]) {
-    const plate = rbox(0.004, 0.11, 0.034, 0.002, 1);
+    const plate = RBox.create(0.004, 0.11, 0.034, 0.002, 1);
     plate.applyQuaternion(qPB);
     const pc = pb0.clone().add(pbDir.clone().multiplyScalar(0.095)).add(V3(s * 0.04, 0, -0.02));
     T.push(plate.translate(pc.x, pc.y, pc.z));
     for (const u of [0.055, 0.135]) {
       const c = pb0.clone().add(pbDir.clone().multiplyScalar(u)).add(V3(0, 0, -0.02));
-      T.push(_cylX(0.0045, 0.17, 0, 0, 0, 10).applyQuaternion(qPB).translate(c.x, c.y, c.z)); // 축 (양쪽 관통)
-      T.push(_cylX(0.012, 0.012, s * 0.046, 0, 0, 14).applyQuaternion(qPB).translate(c.x, c.y, c.z)); // 웜 기어 통
-      const key = rbox(0.006, 0.058, 0.016, 0.003, 2).translate(0, -0.024, 0).rotateX(s * 0.9 + (u > 0.1 ? 0.4 : -0.2)).translate(s * 0.085, 0, 0);
+      T.push(cyl("x", 0.0045, 0.17, 0, 0, 0, 10).applyQuaternion(qPB).translate(c.x, c.y, c.z)); // 축 (양쪽 관통)
+      T.push(cyl("x", 0.012, 0.012, s * 0.046, 0, 0, 14).applyQuaternion(qPB).translate(c.x, c.y, c.z)); // 웜 기어 통
+      const key = RBox.create(0.006, 0.058, 0.016, 0.003, 2).translate(0, -0.024, 0).rotateX(s * 0.9 + (u > 0.1 ? 0.4 : -0.2)).translate(s * 0.085, 0, 0);
       T.push(key.applyQuaternion(qPB).translate(c.x, c.y, c.z));
     }
   }
-  g.add(_mesh(mergeVC(T.map(q => vcol(q, '#ffffff'))), brass));
+  g.add(mesh(mergeVC(T.map(q => applyVertexColor(q, '#ffffff'))), brass));
   // --- 엔드핀 (강철) + 고무 팁
-  g.add(_mesh(_cylY(0.007, yBot + 0.01, 0, (yBot + 0.01) / 2, 0, 10), steel));
-  g.add(_mesh(_cylY(0.013, 0.035, 0, 0.0175, 0, 12, 0.009), rubber));
+  g.add(mesh(cyl("y", 0.007, yBot + 0.01, 0, (yBot + 0.01) / 2, 0, 10), steel));
+  g.add(mesh(cyl("y", 0.013, 0.035, 0, 0.0175, 0, 12, 0.009), rubber));
   // --- 현 4개 (브리지 위 → 너트), 테일피스 쪽 짧은 구간은 정적으로 병합
   const strX = [0.042, 0.014, -0.014, -0.042],
     nutX = [0.0135, 0.0045, -0.0045, -0.0135],
@@ -4017,14 +3345,14 @@ function makeDoubleBass() {
   for (let i = 0; i < 4; i++) {
     const a = V3(strX[i], brTop, zBr),
       b = V3(nutX[i], nutTop.y, nutTop.z);
-    const sm = _mesh(_bar(a.toArray(), b.toArray(), rad[i], 8), steel, false);
+    const sm = mesh(bar(a.toArray(), b.toArray(), rad[i], 8), steel, false);
     sm.name = 'string' + i;
     g.add(sm);
     g.userData.strings.push(sm);
-    tail.push(_bar([strX[i] * 0.8, yBot + 0.31, zF + 0.045], a.toArray(), rad[i], 6));
+    tail.push(bar([strX[i] * 0.8, yBot + 0.31, zF + 0.045], a.toArray(), rad[i], 6));
   }
-  tail.push(_bar([0, yBot + 0.075, zF + 0.028], [0, yBot + 0.012, zF + 0.012], 0.004, 8)); // 테일거트
-  g.add(_mesh(mergeVC(tail.map(q => vcol(q, '#ffffff'))), steel, false));
+  tail.push(bar([0, yBot + 0.075, zF + 0.028], [0, yBot + 0.012, zF + 0.012], 0.004, 8)); // 테일거트
+  g.add(mesh(mergeVC(tail.map(q => applyVertexColor(q, '#ffffff'))), steel, false));
   // --- 기준점
   const at = (t, h) => P0.clone().lerp(P1, t).add(nrm.clone().multiplyScalar(h));
   const nt = at(0.9, 0.03),
@@ -4100,25 +3428,25 @@ function makeGrandPiano() {
   rim.translate(0, yBed + 0.012, 0);
   K.push(rim);
   // 앞쪽 양 볼(cheek)과 건반 아래 키베드, 건반 뒤 폴보드(눕힌 판)
-  for (const s of [-1, 1]) K.push(rbox(0.13, rimH, 0.24, 0.012, 2).translate(s * 0.685, yBed + rimH / 2, -0.09));
-  K.push(rbox(1.5, 0.09, 0.3, 0.012, 2).translate(0, yBed - 0.045, -0.06)); // 키베드 앞 판(키슬립 포함)
-  K.push(rbox(1.24, 0.05, 0.1, 0.01, 2).translate(0, yBed + 0.025 + 0.005, -0.2)); // 건반 뒤 폴보드 받침
-  K.push(rbox(1.24, 0.26, 0.03, 0.01, 2).rotateX(-0.35).translate(0, yBed + 0.16, -0.235)); // 폴보드(열려서 뒤로 젖힘)
+  for (const s of [-1, 1]) K.push(RBox.create(0.13, rimH, 0.24, 0.012, 2).translate(s * 0.685, yBed + rimH / 2, -0.09));
+  K.push(RBox.create(1.5, 0.09, 0.3, 0.012, 2).translate(0, yBed - 0.045, -0.06)); // 키베드 앞 판(키슬립 포함)
+  K.push(RBox.create(1.24, 0.05, 0.1, 0.01, 2).translate(0, yBed + 0.025 + 0.005, -0.2)); // 건반 뒤 폴보드 받침
+  K.push(RBox.create(1.24, 0.26, 0.03, 0.01, 2).rotateX(-0.35).translate(0, yBed + 0.16, -0.235)); // 폴보드(열려서 뒤로 젖힘)
   // 보면대 (건반 위 뒤쪽, 뒤로 기울어진 검은 판 + 받침턱)
-  K.push(rbox(0.7, 0.3, 0.02, 0.01, 2).rotateX(-0.3).translate(0, yTop + 0.17, -0.42));
-  K.push(rbox(0.72, 0.03, 0.06, 0.008, 1).translate(0, yTop + 0.03, -0.4));
+  K.push(RBox.create(0.7, 0.3, 0.02, 0.01, 2).rotateX(-0.3).translate(0, yTop + 0.17, -0.42));
+  K.push(RBox.create(0.72, 0.03, 0.06, 0.008, 1).translate(0, yTop + 0.03, -0.4));
   // 다리 3개 + 페달 리라
   const legAt = (x, z) => {
-    K.push(rbox(0.11, yBed - 0.06, 0.11, 0.03, 3).scale(1, 1, 1).translate(x, (yBed - 0.06) / 2 + 0.05, z));
-    K.push(rbox(0.15, 0.06, 0.15, 0.03, 2).translate(x, yBed - 0.02, z));
+    K.push(RBox.create(0.11, yBed - 0.06, 0.11, 0.03, 3).scale(1, 1, 1).translate(x, (yBed - 0.06) / 2 + 0.05, z));
+    K.push(RBox.create(0.15, 0.06, 0.15, 0.03, 2).translate(x, yBed - 0.02, z));
   };
   legAt(-0.63, -0.3);
   legAt(0.63, -0.3);
   legAt(-0.45, -1.5);
-  for (const s of [-1, 1]) K.push(rbox(0.05, yBed - 0.16, 0.05, 0.012, 2).rotateX(0.0).translate(s * 0.14, (yBed - 0.16) / 2 + 0.14, -0.48)); // 리라 기둥
-  K.push(rbox(0.46, 0.09, 0.14, 0.02, 2).translate(0, 0.14, -0.46)); // 페달 상자
-  K.push(rbox(0.36, 0.03, 0.03, 0.01, 1).translate(0, 0.4, -0.48)); // 리라 가로대
-  const caseMesh = _mesh(mergeVC(K.map(q => vcol(q, '#ffffff'))), black, true, true);
+  for (const s of [-1, 1]) K.push(RBox.create(0.05, yBed - 0.16, 0.05, 0.012, 2).rotateX(0.0).translate(s * 0.14, (yBed - 0.16) / 2 + 0.14, -0.48)); // 리라 기둥
+  K.push(RBox.create(0.46, 0.09, 0.14, 0.02, 2).translate(0, 0.14, -0.46)); // 페달 상자
+  K.push(RBox.create(0.36, 0.03, 0.03, 0.01, 1).translate(0, 0.4, -0.48)); // 리라 가로대
+  const caseMesh = mesh(mergeVC(K.map(q => applyVertexColor(q, '#ffffff'))), black, true, true);
   caseMesh.name = 'pianoCase';
   g.add(caseMesh);
   // --- 캐스터(놋쇠) + 페달 3개
@@ -4129,17 +3457,17 @@ function makeGrandPiano() {
     [-0.45, -1.5]
   ]) {
     Bz.push(new THREE.SphereGeometry(0.038, 16, 12).translate(x, 0.04, z));
-    Bz.push(_cylY(0.03, 0.03, x, 0.07, z, 14));
+    Bz.push(cyl("y", 0.03, 0.03, x, 0.07, z, 14));
   }
-  for (const x of [-0.08, 0, 0.08]) Bz.push(rbox(0.03, 0.012, 0.11, 0.005, 2).rotateX(-0.25).translate(x, 0.13, -0.37));
-  Bz.push(_cylY(0.012, 0.03, -0.52, yTop + 0.015, -0.5, 10));
-  Bz.push(_cylY(0.012, 0.03, 0.4, yTop + 0.015, -0.5, 10)); // 경첩 장식 두 개
-  g.add(_mesh(mergeVC(Bz.map(q => vcol(q, '#ffffff'))), brass));
+  for (const x of [-0.08, 0, 0.08]) Bz.push(RBox.create(0.03, 0.012, 0.11, 0.005, 2).rotateX(-0.25).translate(x, 0.13, -0.37));
+  Bz.push(cyl("y", 0.012, 0.03, -0.52, yTop + 0.015, -0.5, 10));
+  Bz.push(cyl("y", 0.012, 0.03, 0.4, yTop + 0.015, -0.5, 10)); // 경첩 장식 두 개
+  g.add(mesh(mergeVC(Bz.map(q => applyVertexColor(q, '#ffffff'))), brass));
   // --- 내부: 향판(밝은 나무) + 금색 프레임 + 현
   const inner = new THREE.ShapeGeometry(_pianoPlan(0.07), 20);
   inner.rotateX(-Math.PI / 2);
   inner.translate(0, yBed + 0.06, 0);
-  g.add(_mesh(inner, spruce, false, true));
+  g.add(mesh(inner, spruce, false, true));
   {
     const plate = _pianoPlan(0.1);
     const hole = (x, d, r) => {
@@ -4161,7 +3489,7 @@ function makeGrandPiano() {
     });
     pg.rotateX(-Math.PI / 2);
     pg.translate(0, yBed + 0.1, 0);
-    g.add(_mesh(pg, gold, false, false));
+    g.add(mesh(pg, gold, false, false));
   } {
     const S = [];
     for (let i = 0; i < 46; i++) {
@@ -4171,9 +3499,9 @@ function makeGrandPiano() {
         d2 = 1.72 - t * 1.05 - 0.15 * Math.sin(t * 3);
       S.push(new THREE.BoxGeometry(0.0022, 0.003, d2 - d1).translate(x, yBed + 0.142, -(d1 + d2) / 2));
     }
-    g.add(_mesh(mergeVC(S.map(q => vcol(q, '#ffffff'))), steel, false));
+    g.add(mesh(mergeVC(S.map(q => applyVertexColor(q, '#ffffff'))), steel, false));
   }
-  g.add(_mesh(rbox(1.26, 0.03, 0.09, 0.008, 1).translate(0, yBed + 0.13, -0.33), felt)); // 댐퍼 펠트 선
+  g.add(mesh(RBox.create(1.26, 0.03, 0.09, 0.008, 1).translate(0, yBed + 0.13, -0.33), felt)); // 댐퍼 펠트 선
   // --- 건반 88개 (흰 52 / 검 36). 중앙 정렬, 흰건반 폭 0.0235
   const wW = 0.0235,
     nW = 52,
@@ -4188,16 +3516,16 @@ function makeGrandPiano() {
     if (!isBlack) {
       const x = x0 + (w + 0.5) * wW;
       keyX[m] = x;
-      whites.push(rbox(wW - 0.0015, 0.018, 0.15, 0.003, 1).translate(x, yBed + 0.011, -0.075));
+      whites.push(RBox.create(wW - 0.0015, 0.018, 0.15, 0.003, 1).translate(x, yBed + 0.011, -0.075));
       w++;
     } else {
       const x = x0 + w * wW + (pc === 1 || pc === 6 ? -0.0025 : pc === 3 || pc === 10 ? 0.0025 : 0);
       keyX[m] = x;
-      blacks.push(rbox(0.0115, 0.013, 0.095, 0.0025, 1).translate(x, yBed + 0.02 + 0.0065, -0.1125));
+      blacks.push(RBox.create(0.0115, 0.013, 0.095, 0.0025, 1).translate(x, yBed + 0.02 + 0.0065, -0.1125));
     }
   }
-  g.add(_mesh(mergeVC(whites.map(q => vcol(q, '#ffffff'))), ivory, false));
-  g.add(_mesh(mergeVC(blacks.map(q => vcol(q, '#ffffff'))), ebonyKeys, false));
+  g.add(mesh(mergeVC(whites.map(q => applyVertexColor(q, '#ffffff'))), ivory, false));
+  g.add(mesh(mergeVC(blacks.map(q => applyVertexColor(q, '#ffffff'))), ebonyKeys, false));
   g.userData.keyX = midi => {
     const m = clamp(Math.round(midi), 21, 108);
     return keyX[m];
@@ -4221,28 +3549,28 @@ function makeGrandPiano() {
   });
   lidGeo.rotateX(-Math.PI / 2);
   lidGeo.translate(0.75, 0.008, 0);
-  const flap = rbox(1.5, 0.03, 0.42, 0.01, 2).translate(0.75, 0.054, -0.41 - 0.21 + 0.0); // 앞 덮개 접힌 것
-  lid.add(_mesh(mergeVC([vcol(lidGeo, '#ffffff'), vcol(flap, '#ffffff')]), black, true, false));
+  const flap = RBox.create(1.5, 0.03, 0.42, 0.01, 2).translate(0.75, 0.054, -0.41 - 0.21 + 0.0); // 앞 덮개 접힌 것
+  lid.add(mesh(mergeVC([applyVertexColor(lidGeo, '#ffffff'), applyVertexColor(flap, '#ffffff')]), black, true, false));
   {
     const base = V3(0.64, yTop, -0.8),
       top = V3(0.58 + 0.75, 0, -0.78).applyAxisAngle(V3(0, 0, 1), LID_ANG).add(V3(-0.75, yTop, 0)); // 뚜껑 밑면 위 점
-    g.add(_mesh(_bar(base.toArray(), top.toArray(), 0.016, 10), black));
-    g.add(_mesh(_cylY(0.03, 0.02, base.x, yTop + 0.01, base.z, 12), brass));
+    g.add(mesh(bar(base.toArray(), top.toArray(), 0.016, 10), black));
+    g.add(mesh(cyl("y", 0.03, 0.02, base.x, yTop + 0.01, base.z, 12), brass));
   }
   // --- 의자 (별도 그룹, 연주자 자리) — 검정 다리 + 짙은 가죽 방석
   const bench = new THREE.Group();
   bench.name = 'bench';
   bench.position.set(0, 0, 0.52);
   g.add(bench);
-  const Bn = [rbox(0.9, 0.05, 0.34, 0.012, 2).translate(0, 0.435, 0)];
+  const Bn = [RBox.create(0.9, 0.05, 0.34, 0.012, 2).translate(0, 0.435, 0)];
   for (const [sx, sz] of [
     [-1, -1],
     [1, -1],
     [-1, 1],
     [1, 1]
-  ]) Bn.push(rbox(0.06, 0.42, 0.06, 0.015, 2).translate(sx * 0.4, 0.21, sz * 0.13));
-  bench.add(_mesh(mergeVC(Bn.map(q => vcol(q, '#ffffff'))), black, true, false));
-  bench.add(_mesh(rbox(0.86, 0.06, 0.32, 0.025, 3).translate(0, 0.49, 0), glossMat('#3a2320', 0.5, {
+  ]) Bn.push(RBox.create(0.06, 0.42, 0.06, 0.015, 2).translate(sx * 0.4, 0.21, sz * 0.13));
+  bench.add(mesh(mergeVC(Bn.map(q => applyVertexColor(q, '#ffffff'))), black, true, false));
+  bench.add(mesh(RBox.create(0.86, 0.06, 0.32, 0.025, 3).translate(0, 0.49, 0), glossMat('#3a2320', 0.5, {
     outline: 0.004
   })));
   anchor(bench, 'seat', 0, 0.52, 0);
@@ -4346,7 +3674,7 @@ function makeDrumKit() {
     if (twoHoops) hoop(-depth / 2 + 0.002);
     for (let i = 0; i < lugs; i++) {
       const a = i / lugs * Math.PI * 2 + 0.2;
-      Ch.push(rbox(0.022, Math.min(0.09, depth * 0.45), 0.02, 0.006, 2).translate(0, 0, R + 0.008).rotateY(a).applyMatrix4(M));
+      Ch.push(RBox.create(0.022, Math.min(0.09, depth * 0.45), 0.02, 0.006, 2).translate(0, 0, R + 0.008).rotateY(a).applyMatrix4(M));
     }
   };
   // --- 베이스드럼 18"x14": 축이 z. 배터 헤드(+z, 드러머 쪽), 앞 헤드(-z, 엠블럼)
@@ -4355,7 +3683,7 @@ function makeDrumKit() {
     kC = V3(0.14, kR + 0.03, -0.8);
   drum(kR, kD, M4(kC.toArray(), [Math.PI / 2, 0, 0]), 10);
   for (const s of [-1, 1]) {
-    Ch.push(_bar([kC.x + s * 0.12, kC.y - 0.12, kC.z - 0.06], [kC.x + s * 0.26, 0.02, kC.z - 0.12], 0.008, 8));
+    Ch.push(bar([kC.x + s * 0.12, kC.y - 0.12, kC.z - 0.06], [kC.x + s * 0.26, 0.02, kC.z - 0.12], 0.008, 8));
     Bk.push(new THREE.SphereGeometry(0.02, 10, 8).scale(1, 0.7, 1).translate(kC.x + s * 0.26, 0.02, kC.z - 0.12));
   } // 스퍼(다리)
   // 앞 헤드 엠블럼 (글자 없는 동심원 배지)
@@ -4378,7 +3706,7 @@ function makeDrumKit() {
     c.arc(w / 2, w / 2, w * 0.3, 0, Math.PI * 2);
     c.stroke();
   });
-  const front = _mesh(new THREE.CircleGeometry(kR - 0.003, 48), toonMat('#ffffff', {
+  const front = mesh(new THREE.CircleGeometry(kR - 0.003, 48), toonMat('#ffffff', {
     map: emblemTex,
     outline: 0
   }), false);
@@ -4388,12 +3716,12 @@ function makeDrumKit() {
   strike('kick', kC.x, kC.y, kC.z + kD / 2);
   // 킥 페달: 판 + 기둥 + 비터
   const pedalZ = kC.z + kD / 2;
-  Ch.push(rbox(0.09, 0.012, 0.27, 0.004, 2).rotateX(-0.2).translate(kC.x, 0.035, pedalZ + 0.17));
-  Ch.push(rbox(0.11, 0.02, 0.06, 0.005, 2).translate(kC.x, 0.012, pedalZ + 0.32));
-  for (const s of [-1, 1]) Ch.push(_cylY(0.007, 0.14, kC.x + s * 0.05, 0.07, pedalZ + 0.03, 8));
-  Ch.push(_cylX(0.008, 0.12, kC.x, 0.14, pedalZ + 0.03, 8));
-  Ch.push(_bar([kC.x, 0.14, pedalZ + 0.03], [kC.x, kC.y - 0.02, pedalZ + 0.045], 0.006, 8));
-  const beater = _mesh(new THREE.SphereGeometry(0.03, 14, 10), feltMat);
+  Ch.push(RBox.create(0.09, 0.012, 0.27, 0.004, 2).rotateX(-0.2).translate(kC.x, 0.035, pedalZ + 0.17));
+  Ch.push(RBox.create(0.11, 0.02, 0.06, 0.005, 2).translate(kC.x, 0.012, pedalZ + 0.32));
+  for (const s of [-1, 1]) Ch.push(cyl("y", 0.007, 0.14, kC.x + s * 0.05, 0.07, pedalZ + 0.03, 8));
+  Ch.push(cyl("x", 0.008, 0.12, kC.x, 0.14, pedalZ + 0.03, 8));
+  Ch.push(bar([kC.x, 0.14, pedalZ + 0.03], [kC.x, kC.y - 0.02, pedalZ + 0.045], 0.006, 8));
+  const beater = mesh(new THREE.SphereGeometry(0.03, 14, 10), feltMat);
   beater.position.set(kC.x, kC.y - 0.02, pedalZ + 0.04);
   g.add(beater);
   anchor(g, 'kickPedal', kC.x, 0.05, pedalZ + 0.2);
@@ -4403,23 +3731,23 @@ function makeDrumKit() {
     sC = V3(-0.2, 0.7, -0.44),
     sM = M4(sC.toArray(), [0.12, 0, 0]);
   drum(sR, sD, sM, 10);
-  Ch.push(rbox(0.26, 0.012, 0.04, 0.003, 1).rotateX(0.12).translate(sC.x, sC.y, sC.z + sR + 0.003)); // 스트레이너(옆 장치) 대용 띠
+  Ch.push(RBox.create(0.26, 0.012, 0.04, 0.003, 1).rotateX(0.12).translate(sC.x, sC.y, sC.z + sR + 0.003)); // 스트레이너(옆 장치) 대용 띠
   strike('snare', sC.x, sC.y + sD / 2 + 0.005, sC.z + 0.02);
   // 스네어 스탠드: 바구니 + 기둥 + 삼발이
-  const stand = (x, z, h, legLen = 0.32, legR = 0.26) => {
-    Ch.push(_cylY(0.013, h * 0.55, x, h * 0.275, z, 10));
-    Ch.push(_cylY(0.009, h * 0.5, x, h * 0.75, z, 10));
-    Ch.push(_cylY(0.02, 0.035, x, h * 0.55, z, 12));
+  const stand = (x, z, h, legR = 0.26) => {
+    Ch.push(cyl("y", 0.013, h * 0.55, x, h * 0.275, z, 10));
+    Ch.push(cyl("y", 0.009, h * 0.5, x, h * 0.75, z, 10));
+    Ch.push(cyl("y", 0.02, 0.035, x, h * 0.55, z, 12));
     for (let i = 0; i < 3; i++) {
       const a = i / 3 * Math.PI * 2 + 0.5;
-      Ch.push(_bar([x, 0.12, z], [x + Math.cos(a) * legR, 0.012, z + Math.sin(a) * legR], 0.007, 8));
+      Ch.push(bar([x, 0.12, z], [x + Math.cos(a) * legR, 0.012, z + Math.sin(a) * legR], 0.007, 8));
       Bk.push(new THREE.SphereGeometry(0.016, 8, 6).scale(1, 0.6, 1).translate(x + Math.cos(a) * legR, 0.01, z + Math.sin(a) * legR));
     }
   };
-  stand(sC.x, sC.z, sC.y - 0.1, 0.3, 0.24);
+  stand(sC.x, sC.z, sC.y - 0.1, 0.24);
   for (let i = 0; i < 3; i++) {
     const a = i / 3 * Math.PI * 2 + 1.0;
-    Ch.push(_bar([sC.x, sC.y - 0.1, sC.z], [sC.x + Math.cos(a) * (sR - 0.01), sC.y - 0.055, sC.z + Math.sin(a) * (sR - 0.01)], 0.006, 8));
+    Ch.push(bar([sC.x, sC.y - 0.1, sC.z], [sC.x + Math.cos(a) * (sR - 0.01), sC.y - 0.055, sC.z + Math.sin(a) * (sR - 0.01)], 0.006, 8));
   }
   // --- 랙탐 12"x8" (킥 위, 드러머 쪽으로 기울임) + 마운트 암
   const tR = 0.152,
@@ -4427,8 +3755,8 @@ function makeDrumKit() {
     tC = V3(0.1, 0.92, -0.74),
     tM = M4(tC.toArray(), [0.32, 0, 0]);
   drum(tR, tD, tM, 6);
-  Ch.push(_bar([kC.x, kC.y + kR - 0.02, kC.z], [kC.x, kC.y + kR + 0.14, kC.z], 0.011, 10));
-  Ch.push(_bar([kC.x, kC.y + kR + 0.14, kC.z], [tC.x, tC.y - 0.06, tC.z - 0.02], 0.009, 8));
+  Ch.push(bar([kC.x, kC.y + kR - 0.02, kC.z], [kC.x, kC.y + kR + 0.14, kC.z], 0.011, 10));
+  Ch.push(bar([kC.x, kC.y + kR + 0.14, kC.z], [tC.x, tC.y - 0.06, tC.z - 0.02], 0.009, 8));
   strike('tom1', tC.x, tC.y + tD / 2 * Math.cos(0.32) + 0.004, tC.z + tD / 2 * Math.sin(0.32) + 0.02);
   // --- 플로어탐 14"x14" (오른쪽) + 다리 3개
   const fR = 0.178,
@@ -4439,7 +3767,7 @@ function makeDrumKit() {
     const a = i / 3 * Math.PI * 2 + 0.3;
     const bx = fC.x + Math.cos(a) * (fR + 0.015),
       bz = fC.z + Math.sin(a) * (fR + 0.015);
-    Ch.push(_bar([bx, fC.y + 0.02, bz], [bx + Math.cos(a) * 0.05, 0.012, bz + Math.sin(a) * 0.05], 0.007, 8));
+    Ch.push(bar([bx, fC.y + 0.02, bz], [bx + Math.cos(a) * 0.05, 0.012, bz + Math.sin(a) * 0.05], 0.007, 8));
     Bk.push(new THREE.SphereGeometry(0.016, 8, 6).scale(1, 0.6, 1).translate(bx + Math.cos(a) * 0.05, 0.01, bz + Math.sin(a) * 0.05));
   }
   strike('tom2', fC.x, fC.y + fD / 2 + 0.004, fC.z + 0.02);
@@ -4453,25 +3781,25 @@ function makeDrumKit() {
     const inner = new THREE.Group();
     inner.rotation.set(tilt[0], 0, tilt[1]);
     grp.add(inner);
-    const cm = _mesh(_cymbalGeo(R), cymMat);
+    const cm = mesh(_cymbalGeo(R), cymMat);
     cm.position.y = -0.004;
     inner.add(cm);
-    inner.add(_mesh(mergeVC([vcol(_cylY(0.012, 0.024, 0, 0.038, 0, 10), '#ffffff'), vcol(_cylY(0.007, 0.02, 0, 0.062, 0, 8), '#ffffff'), vcol(new THREE.SphereGeometry(0.011, 10, 8).translate(0, 0.078, 0), '#ffffff')]), chrome));
-    inner.add(_mesh(mergeVC([vcol(_cylY(0.02, 0.012, 0, 0.03, 0, 12), '#ffffff'), vcol(_cylY(0.02, 0.012, 0, -0.014, 0, 12), '#ffffff')]), feltMat));
+    inner.add(mesh(mergeVC([applyVertexColor(cyl("y", 0.012, 0.024, 0, 0.038, 0, 10), '#ffffff'), applyVertexColor(cyl("y", 0.007, 0.02, 0, 0.062, 0, 8), '#ffffff'), applyVertexColor(new THREE.SphereGeometry(0.011, 10, 8).translate(0, 0.078, 0), '#ffffff')]), chrome));
+    inner.add(mesh(mergeVC([applyVertexColor(cyl("y", 0.02, 0.012, 0, 0.03, 0, 12), '#ffffff'), applyVertexColor(cyl("y", 0.02, 0.012, 0, -0.014, 0, 12), '#ffffff')]), feltMat));
     // 스탠드: 삼발이 + 기둥 (+ 붐 암)
     const [bx, bz] = standBase, top = boom ? boom : [pos.x, pos.y - 0.02, pos.z];
     const h = boom ? boom[1] : pos.y - 0.02;
-    Ch.push(_cylY(0.013, h * 0.45, bx, h * 0.225, bz, 10));
-    Ch.push(_cylY(0.01, h * 0.58, bx, h * 0.71, bz, 10));
-    Ch.push(_cylY(0.019, 0.03, bx, h * 0.45, bz, 12));
+    Ch.push(cyl("y", 0.013, h * 0.45, bx, h * 0.225, bz, 10));
+    Ch.push(cyl("y", 0.01, h * 0.58, bx, h * 0.71, bz, 10));
+    Ch.push(cyl("y", 0.019, 0.03, bx, h * 0.45, bz, 12));
     for (let i = 0; i < 3; i++) {
       const a = i / 3 * Math.PI * 2 + 0.9;
-      Ch.push(_bar([bx, 0.13, bz], [bx + Math.cos(a) * 0.3, 0.012, bz + Math.sin(a) * 0.3], 0.007, 8));
+      Ch.push(bar([bx, 0.13, bz], [bx + Math.cos(a) * 0.3, 0.012, bz + Math.sin(a) * 0.3], 0.007, 8));
       Bk.push(new THREE.SphereGeometry(0.016, 8, 6).scale(1, 0.6, 1).translate(bx + Math.cos(a) * 0.3, 0.01, bz + Math.sin(a) * 0.3));
     }
     if (boom) {
-      Ch.push(_cylY(0.02, 0.05, bx, h, bz, 12));
-      Ch.push(_bar([bx, h, bz], [pos.x, pos.y - 0.03, pos.z], 0.009, 8));
+      Ch.push(cyl("y", 0.02, 0.05, bx, h, bz, 12));
+      Ch.push(bar([bx, h, bz], [pos.x, pos.y - 0.03, pos.z], 0.009, 8));
       Ch.push(new THREE.SphereGeometry(0.03, 10, 8).scale(1.4, 1, 1).translate(bx - (pos.x - bx) * 0.35, h + (h - pos.y + 0.03) * 0.35, bz - (pos.z - bz) * 0.35));
     } // 붐 균형추
     return grp;
@@ -4485,7 +3813,7 @@ function makeDrumKit() {
   hat.position.copy(hC);
   g.add(hat);
   P.hihat = hat;
-  const hb = _mesh(_cymbalGeo(0.178, 0.04), cymMat);
+  const hb = mesh(_cymbalGeo(0.178, 0.04), cymMat);
   hb.rotation.x = Math.PI;
   hb.position.y = 0.0;
   hat.add(hb); // 아래 심벌 (뒤집힘)
@@ -4494,22 +3822,22 @@ function makeDrumKit() {
   hatTop.position.y = 0.03;
   hat.add(hatTop);
   P.hihatTop = hatTop;
-  hatTop.add(_mesh(_cymbalGeo(0.178, 0.04), cymMat));
-  hatTop.add(_mesh(mergeVC([vcol(_cylY(0.011, 0.03, 0, 0.045, 0, 10), '#ffffff'), vcol(new THREE.SphereGeometry(0.012, 10, 8).translate(0, 0.066, 0), '#ffffff')]), chrome));
-  hatTop.add(_mesh(_cylY(0.02, 0.014, 0, 0.034, 0, 12), feltMat));
-  hat.add(_mesh(_cylY(0.0055, 0.2, 0, 0.05, 0, 8), chrome)); // 로드
-  Ch.push(_cylY(0.014, hC.y - 0.1, hC.x, (hC.y - 0.1) / 2, hC.z, 10));
-  Ch.push(_cylY(0.02, 0.03, hC.x, hC.y - 0.1, hC.z, 12));
+  hatTop.add(mesh(_cymbalGeo(0.178, 0.04), cymMat));
+  hatTop.add(mesh(mergeVC([applyVertexColor(cyl("y", 0.011, 0.03, 0, 0.045, 0, 10), '#ffffff'), applyVertexColor(new THREE.SphereGeometry(0.012, 10, 8).translate(0, 0.066, 0), '#ffffff')]), chrome));
+  hatTop.add(mesh(cyl("y", 0.02, 0.014, 0, 0.034, 0, 12), feltMat));
+  hat.add(mesh(cyl("y", 0.0055, 0.2, 0, 0.05, 0, 8), chrome)); // 로드
+  Ch.push(cyl("y", 0.014, hC.y - 0.1, hC.x, (hC.y - 0.1) / 2, hC.z, 10));
+  Ch.push(cyl("y", 0.02, 0.03, hC.x, hC.y - 0.1, hC.z, 12));
   for (let i = 0; i < 3; i++) {
     const a = i / 3 * Math.PI * 2 + 0.3;
-    Ch.push(_bar([hC.x, 0.16, hC.z], [hC.x + Math.cos(a) * 0.3, 0.012, hC.z + Math.sin(a) * 0.3], 0.007, 8));
+    Ch.push(bar([hC.x, 0.16, hC.z], [hC.x + Math.cos(a) * 0.3, 0.012, hC.z + Math.sin(a) * 0.3], 0.007, 8));
     Bk.push(new THREE.SphereGeometry(0.016, 8, 6).scale(1, 0.6, 1).translate(hC.x + Math.cos(a) * 0.3, 0.01, hC.z + Math.sin(a) * 0.3));
   }
-  Ch.push(rbox(0.085, 0.012, 0.26, 0.004, 2).rotateX(-0.22).translate(hC.x, 0.045, hC.z + 0.17));
-  Ch.push(rbox(0.1, 0.02, 0.05, 0.005, 2).translate(hC.x, 0.012, hC.z + 0.31));
+  Ch.push(RBox.create(0.085, 0.012, 0.26, 0.004, 2).rotateX(-0.22).translate(hC.x, 0.045, hC.z + 0.17));
+  Ch.push(RBox.create(0.1, 0.02, 0.05, 0.005, 2).translate(hC.x, 0.012, hC.z + 0.31));
   anchor(g, 'hatPedal', hC.x, 0.06, hC.z + 0.2);
   // --- 스론: 삼발이 + 기둥 + 검정 방석
-  stand(0, 0, 0.42, 0.3, 0.24);
+  stand(0, 0, 0.42, 0.24);
   Bk.push(latheY([
     [0.0001, 0],
     [0.16, 0],
@@ -4520,9 +3848,9 @@ function makeDrumKit() {
   ], 32).translate(0, 0.44, 0));
   anchor(g, 'seat', 0, 0.53, 0);
   // --- 병합
-  g.add(_mesh(mergeVC(Sh), shellMat));
-  g.add(_mesh(mergeVC(Ch.map(q => vcol(q, '#ffffff'))), chrome));
-  g.add(_mesh(mergeVC(Bk.map(q => vcol(q, '#ffffff'))), black));
+  g.add(mesh(mergeVC(Sh), shellMat));
+  g.add(mesh(mergeVC(Ch.map(q => applyVertexColor(q, '#ffffff'))), chrome));
+  g.add(mesh(mergeVC(Bk.map(q => applyVertexColor(q, '#ffffff'))), black));
   return g;
 }
 // f) 스틱 / 와이어 브러시 — 원점 = 쥐는 점, 축 +y, 길이 ≈ 0.4
@@ -4533,7 +3861,7 @@ function makeStick(brush = false) {
     const wood = glossMat('#e8cfa0', 0.5, {
       outline: 0.0025
     });
-    g.add(_mesh(latheY([
+    g.add(mesh(latheY([
       [0.0001, -0.06],
       [0.0075, -0.06],
       [0.0078, 0.0],
@@ -4549,7 +3877,7 @@ function makeStick(brush = false) {
       outline: 0.0025
     }),
       wire = basicMat('#c9cdd2');
-    g.add(_mesh(latheY([
+    g.add(mesh(latheY([
       [0.0001, -0.06],
       [0.0085, -0.06],
       [0.009, 0.0],
@@ -4562,153 +3890,11 @@ function makeStick(brush = false) {
     for (let i = 0; i < 14; i++) {
       const a = rnd.range(0, Math.PI * 2),
         r = rnd.range(0.012, 0.035);
-      W.push(_bar([0, 0.21, 0], [Math.cos(a) * r, 0.4, Math.sin(a) * r], 0.0007, 4));
+      W.push(bar([0, 0.21, 0], [Math.cos(a) * r, 0.4, Math.sin(a) * r], 0.0007, 4));
     }
-    g.add(_mesh(mergeVC(W.map(q => vcol(q, '#ffffff'))), wire, false));
+    g.add(mesh(mergeVC(W.map(q => applyVertexColor(q, '#ffffff'))), wire, false));
   }
   anchor(g, 'tip', 0, brush ? 0.39 : 0.355, 0);
-  return g;
-}
-
-// =====================================================================
-// 무대 소품 — 마이크 스탠드(붐), 베이스 앰프, 모니터 스피커
-// =====================================================================
-// 마이크 스탠드: 원점 = 바닥 중심. 붐 암이 -z 쪽으로 뻗고 마이크 헤드가 끝에 (높이 ≈ 1.5)
-function makeMicStand(h = 1.45, boom = 0.55) {
-  const g = new THREE.Group();
-  g.name = 'micStand';
-  const black = glossMat('#23212a', 0.4, {
-    outline: 0.0035
-  });
-  const chrome = metalMat('#dfe5ec', 0.15, {
-    outline: 0.003
-  });
-  const grille = metalMat('#9aa3ad', 0.5, {
-    outline: 0.003
-  });
-  const K = [],
-    C = [];
-  for (let i = 0; i < 3; i++) {
-    const a = i / 3 * Math.PI * 2 + Math.PI / 6;
-    K.push(_bar([0, 0.09, 0], [Math.cos(a) * 0.3, 0.012, Math.sin(a) * 0.3], 0.009, 8));
-    K.push(new THREE.SphereGeometry(0.018, 8, 6).scale(1, 0.6, 1).translate(Math.cos(a) * 0.3, 0.01, Math.sin(a) * 0.3));
-  }
-  K.push(_cylY(0.015, h * 0.55, 0, h * 0.275, 0, 10));
-  C.push(_cylY(0.011, h * 0.5, 0, h * 0.75, 0, 10));
-  K.push(_cylY(0.022, 0.04, 0, h * 0.55, 0, 12));
-  // 붐: 꼭대기 관절에서 -z 로 앞으로 살짝 내려감, 뒤쪽 균형추
-  const top = V3(0, h, 0),
-    tip = V3(0, h - 0.08, -boom);
-  K.push(_cylY(0.024, 0.05, 0, h, 0, 12));
-  C.push(_bar(top.toArray(), tip.toArray(), 0.009, 8));
-  K.push(_bar(top.toArray(), [0, h + 0.03, 0.2], 0.009, 8));
-  K.push(new THREE.SphereGeometry(0.03, 10, 8).scale(1, 1, 1.4).translate(0, h + 0.03, 0.2));
-  // 마이크: 클립 + 몸통(검정) + 그릴(은회색 공)
-  const mp = tip.clone().add(V3(0, -0.01, -0.03));
-  K.push(rbox(0.03, 0.03, 0.05, 0.008, 2).translate(mp.x, mp.y + 0.01, mp.z + 0.02));
-  K.push(_cylZ(0.016, 0.13, mp.x, mp.y, mp.z - 0.05, 14, 0.019));
-  g.add(_mesh(mergeVC(K.map(q => vcol(q, '#ffffff'))), black));
-  g.add(_mesh(mergeVC(C.map(q => vcol(q, '#ffffff'))), chrome));
-  g.add(_mesh(new THREE.SphereGeometry(0.03, 16, 12).scale(1, 1, 1.15).translate(mp.x, mp.y, mp.z - 0.13), grille));
-  anchor(g, 'mic', mp.x, mp.y, mp.z - 0.13);
-  return g;
-}
-// 베이스 앰프 (콤보): 원점 = 바닥 중심, 앞면 +z. 크림 톨렉스 + 검정 그릴 + 크롬 손잡이·노브
-function makeAmp(w = 0.62, h = 0.72, d = 0.42) {
-  const g = new THREE.Group();
-  g.name = 'amp';
-  const tolex = toonMat('#f3e3bf', {
-    outline: 0.0045
-  });
-  const black = glossMat('#1d1b22', 0.45, {
-    outline: 0.0035
-  });
-  const chrome = metalMat('#dfe5ec', 0.2, {
-    outline: 0.003
-  });
-  const grilleTex = canvasTex(128, 128, (c, W) => {
-    c.fillStyle = '#1a1a22';
-    c.fillRect(0, 0, W, W);
-    c.strokeStyle = '#5a5248';
-    c.lineWidth = 3;
-    for (let i = -W; i < W * 2; i += 10) {
-      c.beginPath();
-      c.moveTo(i, 0);
-      c.lineTo(i + W, W);
-      c.stroke();
-      c.beginPath();
-      c.moveTo(i, W);
-      c.lineTo(i + W, 0);
-      c.stroke();
-    }
-  }, [3, 3]);
-  const grille = toonMat('#ffffff', {
-    map: grilleTex,
-    outline: 0
-  });
-  g.add(_mesh(rbox(w, h, d, 0.03, 3).translate(0, h / 2, 0), tolex, true, true));
-  g.add(_mesh(new THREE.PlaneGeometry(w - 0.08, h - 0.2).translate(0, h / 2 - 0.04, d / 2 + 0.001), grille, false));
-  const K = [rbox(w - 0.06, 0.012, 0.01, 0.003, 1).translate(0, h - 0.08, d / 2 + 0.004), rbox(w - 0.06, 0.012, 0.01, 0.003, 1).translate(0, 0.06, d / 2 + 0.004)];
-  for (const sx of [-1, 1]) K.push(new THREE.SphereGeometry(0.02, 8, 6).scale(1, 0.5, 1).translate(sx * (w / 2 - 0.06), 0.012, d / 2 - 0.08), new THREE.SphereGeometry(0.02, 8, 6).scale(1, 0.5, 1).translate(sx * (w / 2 - 0.06), 0.012, -d / 2 + 0.08));
-  K.push(rbox(w - 0.12, 0.05, d - 0.1, 0.01, 2).translate(0, h - 0.045, 0)); // 윗면 컨트롤 패널
-  g.add(_mesh(mergeVC(K.map(q => vcol(q, '#ffffff'))), black));
-  const C = [];
-  for (let i = 0; i < 6; i++) C.push(_cylY(0.013, 0.02, -w / 2 + 0.1 + i * 0.075, h - 0.01, 0.04, 10));
-  C.push(new THREE.TorusGeometry(0.075, 0.009, 8, 20, Math.PI).translate(0, h + 0.005, -0.03)); // 손잡이
-  g.add(_mesh(mergeVC(C.map(q => vcol(q, '#ffffff'))), chrome));
-  return g;
-}
-// 모니터 웨지: 원점 = 바닥 중심, 경사면이 +z 를 향함(연주자 쪽). 검정 몸통 + 그릴 (그릴 텍스처는 인스턴스끼리 공유 → 병합 가능)
-let _monGrilleTex = null;
-
-function makeMonitor(w = 0.5, hBack = 0.3, d = 0.4) {
-  const g = new THREE.Group();
-  g.name = 'monitor';
-  const black = glossMat('#24222b', 0.5, {
-    outline: 0.0045
-  });
-  _monGrilleTex = _monGrilleTex || canvasTex(64, 64, (c, W) => {
-    c.fillStyle = '#1b1a20';
-    c.fillRect(0, 0, W, W);
-    c.fillStyle = '#4a4650';
-    for (let y = 4; y < W; y += 8)
-      for (let x = 4; x < W; x += 8) {
-        c.beginPath();
-        c.arc(x, y, 2.2, 0, Math.PI * 2);
-        c.fill();
-      }
-  }, [6, 4]);
-  const grille = toonMat('#ffffff', {
-    map: _monGrilleTex,
-    outline: 0
-  });
-  // 사다리꼴 단면 (xz 로 그려 y 로 돌출 → 돌려 세움)
-  const sh = new THREE.Shape();
-  sh.moveTo(-d / 2, 0);
-  sh.lineTo(d / 2, 0);
-  sh.lineTo(d / 2, hBack);
-  sh.lineTo(-d / 2 + 0.06, hBack * 0.3);
-  sh.closePath();
-  const geo = new THREE.ExtrudeGeometry(sh, {
-    depth: w,
-    bevelEnabled: true,
-    bevelThickness: 0.012,
-    bevelSize: 0.012,
-    bevelSegments: 2
-  });
-  geo.translate(0, 0, -w / 2);
-  geo.rotateY(-Math.PI / 2); // 돌출(z) → x, 단면 x → -z … 경사면이 +z 쪽
-  geo.rotateY(Math.PI);
-  g.add(_mesh(geo, black, true, true));
-  // 경사면 그릴 (앞쪽 윗면)
-  const a = Math.atan2(hBack - hBack * 0.3, d - 0.06);
-  const gp = new THREE.PlaneGeometry(w - 0.06, Math.hypot(hBack * 0.7, d - 0.06) - 0.06);
-  gp.rotateX(-Math.PI / 2 + a);
-  gp.translate(0, hBack * 0.65 + 0.012, 0.02 - 0.0);
-  const gm = _mesh(gp, grille, false);
-  gm.position.z = 0.0;
-  g.add(gm);
-  g.add(_mesh(new THREE.TorusGeometry(0.06, 0.008, 8, 20, Math.PI).rotateX(-Math.PI / 2).rotateZ(0).translate(0, hBack + 0.004, -d / 2 + 0.08), black));
   return g;
 }
 
@@ -5215,7 +4401,7 @@ function bassWalk(b, next) {
     } else if (len >= 2) out.push([b0 + 1, clamp(appr, 28, 55)]);
     else if (len < 2 && a === chs.length - 1) { }
   }
-  out.forEach(([p, m], i) => {
+  out.forEach(([p, m], _i) => {
     const acc = p % 4 === 0 ? 1.0 : (p % 2 === 0 ? 0.92 : 0.86);
     bassNote(pt(b, p), m, b.spb * 0.9, acc * rand(0.92, 1.04));
     if (p % 2 === 1 && Math.random() < 0.08) bassNote(pt(b, p + 2 / 3), m, 0.05, 0.5, {
@@ -5238,7 +4424,7 @@ function bassTwo(b, next) {
   BASS.last = clamp(n3, 28, 52);
 }
 
-function bassBossa(b, next) {
+function bassBossa(b, _next) {
   const chs = b.chords;
   for (const ch of chs) {
     const r = nearestPC(ch.root, BASS.last, 31, 45),
@@ -5519,7 +4705,7 @@ function compBossa(b, next, odd) {
   if (!odd && Math.random() < 0.6) compHit(b, 3.5, next, 0.45, 0.36, { roll: 0.006 });
 }
 
-function compMontuno(b, next, odd) {
+function compMontuno(b, odd) {
   const ch = b.chords[0],
     r = ch.root,
     T = QUAL[ch.q].tones;
@@ -5832,7 +5018,7 @@ function musicOnMyAttack(now) {
   } else if ((S.phase === 'head' || S.phase === 'outhead' || S.phase === 'intro') && S.attacks.length >= 2) S.wantYield = true;
 }
 
-function musicOnMyHold(now, held) {
+function musicOnMyHold(_now, held) {
   const S = MUS.song;
   if (S && held > 0.6 && (S.phase === 'head' || S.phase === 'outhead' || S.phase === 'intro')) S.wantYield = true;
 }
@@ -6064,7 +5250,7 @@ function decideSolo(S, now) {
   }
 }
 
-function decideTrades(S, now) {
+function decideTrades(S, _now) {
   const k = Math.floor(S.trade.n / 4);
   const who = k % 2 === 0 ? S.trade.horns[(k / 2) % S.trade.horns.length] : 'dr';
   if (S.trade.n % 4 === 0) {
@@ -6381,7 +5567,7 @@ function genBar(S, b) {
         compBossa(b, next, odd);
         break;
       case 'latin':
-        compMontuno(b, next, odd);
+        compMontuno(b, odd);
         break;
       case 'shuffle':
         compShuffle(b);
@@ -6437,7 +5623,7 @@ function genBar(S, b) {
   if (ph === 'tag' && S.tagType === 'vampfade') MUS.dynT = Math.max(0.45, 0.95 - S.tagN * 0.12);
 }
 
-function nextChordAfter(S, b) {
+function nextChordAfter(S, _b) {
   if (S.phase === 'tag') return S.tagBars[(S.tagIdx + 1) % S.tagBars.length][0];
   if (S.phase === 'intro') return S.form[0][0];
   return S.form[(S.fb + 1) % S.N][0];
@@ -9259,7 +8445,7 @@ function runCrowdAct(m, t, beat) {
       cheekHands(p);
       break;
     case 'throw':
-      actThrow(m, p, a, F, t);
+      actThrow(p, a, F, t);
       break;
     case 'popper':
       actPopper(m, p, a, F, t);
@@ -9558,7 +8744,7 @@ function buildCrowdProp(m, kind) {
     return mesh;
   };
   if (kind === 'phone') {
-    add(rbox(0.105, 0.2, 0.022, 0.012, 2), '#221a2b');
+    add(RBox.create(0.105, 0.2, 0.022, 0.012, 2), '#221a2b');
     add(new THREE.PlaneGeometry(0.082, 0.164), '#99d9ed', [0, 0, -0.012], true).rotation.y = Math.PI;
     add(new THREE.SphereGeometry(0.013, 8, 6), '#11151d', [-0.03, 0.065, 0.014]);
     add(new THREE.SphereGeometry(0.006, 6, 4), '#a8c8e0', [-0.03, 0.065, 0.025]);
@@ -9568,7 +8754,7 @@ function buildCrowdProp(m, kind) {
     add(new THREE.CylinderGeometry(0.038, 0.038, 0.008, 10), '#d68c36', [0, 0.064, 0]);
     add(new THREE.TorusGeometry(0.041, 0.004, 4, 12), '#fffaf0', [0, 0.066, 0]).rotation.x = Math.PI / 2;
   } else if (kind === 'cloth') {
-    add(rbox(0.16, 0.2, 0.012, 0.015, 2), '#fff4de');
+    add(RBox.create(0.16, 0.2, 0.012, 0.015, 2), '#fff4de');
   } else if (kind === 'glasses') {
     const p = m.p,
       E = p.eyeP,
@@ -9795,7 +8981,7 @@ function runCrowdScene(m, t) {
   }
 }
 
-function updateCrowdProps(m, t) {
+function updateCrowdProps(m) {
   const p = m.p,
     a = m.act,
     props = m.props;
@@ -9926,7 +9112,7 @@ function updateBartender(dt, t, beat, f) {
     p.reach('L', p.local(0.03, 1.27 + Math.sin(t * 3) * 0.03, 0.31), null, null, 'flat');
     p.setBase('calm');
     p.update(dt, t, beat);
-    updateCrowdProps(m, t);
+    updateCrowdProps(m);
     m.props.cloth.position.copy(p.bones[BONE.handL].getWorldPosition(new THREE.Vector3())).add(V3(0, -0.06, 0));
     m.props.cloth.rotation.set(0, p.root.rotation.y, -0.15);
     return;
@@ -9957,7 +9143,7 @@ function updateBartender(dt, t, beat, f) {
     sceneFace(p, age < 6 ? 'stunlaugh' : 'grin');
   }
   p.update(dt, t, beat);
-  updateCrowdProps(m, t);
+  updateCrowdProps(m);
   if (m.props.cloth.visible) {
     m.props.cloth.position.copy(p.bones[BONE.handL].getWorldPosition(new THREE.Vector3())).add(V3(0, -0.06, 0));
     m.props.cloth.rotation.set(0, p.root.rotation.y, -0.15);
@@ -9995,6 +9181,10 @@ function crowdUpdate(dt, t, beat) {
   if (METEOR.on && METEOR.impacted) return;
   const R = REACT, f = R.frenzy, burst = R.burst && t < R.burst.until ? R.burst : null;
   CROWD.me.copy(SC.camera ? SC.camera.position : V3(0, 2.4, 1));
+  if (FBI.on) {
+    FBI.update(dt, t, beat);
+    return;
+  }
   if (MEGA.on) {
     MEGA.update(dt, t, beat);
     return;
@@ -10042,7 +9232,7 @@ function crowdUpdate(dt, t, beat) {
     if (m.override) {
       m.override(m, t, actorDt, beat);
       p.update(actorDt, t, beat);
-      updateCrowdProps(m, t);
+      updateCrowdProps(m);
       continue;
     }
     if (m.act && t >= m.act.until) finishCrowdScene(m, t);
@@ -10121,7 +9311,7 @@ function crowdUpdate(dt, t, beat) {
     if (holdStanding) p.c.stand = 1;
     applyShock(m, t);
     p.update(actorDt, t, beat);
-    updateCrowdProps(m, t);
+    updateCrowdProps(m);
   }
   if (CROWD.bartender) {
     const b = CROWD.bartender;
@@ -11610,7 +10800,7 @@ function runBartenderDrop(m, t, dt, beat) {
     }
   }
   p.update(dt, t, beat);
-  if (!m.cupFree) updateCrowdProps(m, t);
+  if (!m.cupFree) updateCrowdProps(m);
 }
 
 // ---------- 창문 밖 구경꾼 (필살기 쓸 때마다 늘어남) ----------
@@ -13338,7 +12528,7 @@ function closeCustomMenu() {
   UI.el.customToggle.setAttribute('aria-expanded', 'false');
 }
 function toggleCustomMenu(force) {
-  if (!UI.el.customPanel || METEOR.on || FIGHT.on || MEGA.on) return;
+  if (!UI.el.customPanel || METEOR.on || FIGHT.on || MEGA.on || FBI.on) return;
   const open = force == null ? UI.el.customPanel.hidden : !!force;
   UI.el.customPanel.hidden = !open;
   UI.el.customToggle.setAttribute('aria-expanded', String(open));
@@ -13369,6 +12559,7 @@ function initUI() {
     smellyPerson: $('smellyPerson'),
     bartenderRiot: $('bartenderRiot'),
     megaphone: $('megaphone'),
+    fbi: $('fbi'),
     playerToggle: $('playerToggle'),
     customMenu: $('customMenu'),
     customToggle: $('customToggle'),
@@ -13405,6 +12596,7 @@ function initUI() {
   UI.el.smellyPerson.onclick = () => { closeCustomMenu(); SMELLY.start(); }
   UI.el.bartenderRiot.onclick = () => { closeCustomMenu(); BAR.start(); }
   UI.el.megaphone.onclick = () => { closeCustomMenu(); MEGA.start(); }
+  UI.el.fbi.onclick = () => { closeCustomMenu(); FBI.start(); }
   $('gameOverHome').onclick = () => location.reload();
   // 첫 화면은 아무 데나 눌러도 시작
   UI.el.title.addEventListener('click', e => {
@@ -14246,10 +13438,7 @@ function throwGifts(n, win = 2.5, kinds = null) {
     m,
     s: m.p.root.position.z + rand(-3, 3)
   })).sort((a, b) => b.s - a.s).slice(0, n);
-  for (const {
-    m
-  }
-    of pool) REACT.later(rand(0, win), () => {
+  for (const { m } of pool) REACT.later(rand(0, win), () => {
       if (m.override || (m.act && m.act.story)) return;
       m.pending = null;
       m.act = {
@@ -14261,7 +13450,7 @@ function throwGifts(n, win = 2.5, kinds = null) {
     });
 }
 
-function actThrow(m, p, a, F, t) {
+function actThrow(p, a, F, t) {
   const age = t - a.t0,
     f = smoothstep(0.24, 0.38, age);
   p.reach('R', at(F, -0.16, 0.22, 0.38).lerp(at(F, 0.5, 0.1, 0.68), f), null, null, f > 0.6 ? 'spread' : 'grip');
@@ -14324,7 +13513,7 @@ function setCardText(pr, text) {
 // 새 소품 모양 (makeCrowdProp이 부름)
 function hypeProp(kind, add, m) {
   if (kind === 'card') {
-    add(rbox(0.25, 0.33, 0.012, 0.02, 2), '#fffaf0');
+    add(RBox.create(0.25, 0.33, 0.012, 0.02, 2), '#fffaf0');
     const f = add(new THREE.PlaneGeometry(0.228, 0.306), '#ffffff', [0, 0, 0.0075], true);
     f.name = 'cardFace';
     f.material.map = cardTex('10');
@@ -14332,8 +13521,8 @@ function hypeProp(kind, add, m) {
   }
   if (kind === 'towel') {
     const col = (m.p.look && m.p.look.top) || '#fff4de';
-    add(rbox(0.15, 0.62, 0.016, 0.02, 2).translate(0, -0.31, 0), '#fffaf0');
-    for (const y of [-0.1, -0.52]) add(rbox(0.153, 0.045, 0.018, 0.005, 1).translate(0, y, 0), col);
+    add(RBox.create(0.15, 0.62, 0.016, 0.02, 2).translate(0, -0.31, 0), '#fffaf0');
+    for (const y of [-0.1, -0.52]) add(RBox.create(0.153, 0.045, 0.018, 0.005, 1).translate(0, y, 0), col);
     return null;
   }
   if (kind === 'popper') {
@@ -14358,8 +13547,8 @@ function hypeProp(kind, add, m) {
     return null;
   }
   if (kind === 'pad') {
-    add(rbox(0.13, 0.17, 0.014, 0.012, 2), '#fffaf0');
-    add(rbox(0.13, 0.022, 0.016, 0.005, 1).translate(0, 0.074, 0), '#ee4a2c');
+    add(RBox.create(0.13, 0.17, 0.014, 0.012, 2), '#fffaf0');
+    add(RBox.create(0.13, 0.022, 0.016, 0.005, 1).translate(0, 0.074, 0), '#ee4a2c');
     return null;
   }
   if (kind === 'bouquet') {
@@ -14806,7 +13995,7 @@ function bandFlourish() {
 }
 
 // ---------- 매 프레임 ----------
-function hypeUpdate(dt, t, beat) {
+function hypeUpdate(dt, beat) {
   HYPE.beat = beat;
   tossUpdate(dt);
   const B = HYPE.bell;
@@ -15000,22 +14189,30 @@ function finStab(now) {
 }
 
 function finUI() {
-  const E = UI.el, play = GAME.phase === 'play', fin = FIN.on;
-  const show = (el, on, d = 'inline-flex') => {
-    if (el) el.style.display = on ? d : 'none';
+  const E = UI.el;
+  const play = GAME.phase === 'play';
+  const fin = FIN.on;
+  const takeover = MEGA.on || FBI.on;
+  const busy = FIGHT.on || METEOR.on || takeover;
+
+  const show = (el, on, display = 'inline-flex') => {
+    if (el) el.style.display = on ? display : 'none';
   };
 
   const active = UI.playing && (play || GAME.phase === 'pre');
-  const doomed = active && !FIN.req && !fin && !FIGHT.on && !METEOR.on && !MEGA.on;
-  show(E.nextSong, active && !FIN.req && !MEGA.on);
-  show(E.endShow, active && !FIN.req && !MEGA.on);
-  show(E.fight, doomed);
-  show(E.meteor, doomed);
-  show(E.customMenu, doomed);
-  show(E.hudMode, play && !FIGHT.on && !METEOR.on && !MEGA.on);
-  show(E.special, play && !FIGHT.on && !METEOR.on && !MEGA.on, 'block');
-  if (GAME.phase !== 'pre' && GAME.phase !== 'title') E.controls.classList.toggle('off', fin || FIGHT.on || METEOR.on || MEGA.on);
+  const canSkip = active && !FIN.req && !takeover;
+  const canTrigger = canSkip && !fin && !busy;
+
+  show(E.nextSong, canSkip);
+  show(E.endShow, canSkip);
+  show(E.fight, canTrigger);
+  show(E.meteor, canTrigger);
+  show(E.customMenu, canTrigger);
+  show(E.hudMode, play && !busy);
+  show(E.special, play && !busy, 'block');
   show(E.finBar, fin && FIN.stage === 'sign', 'flex');
+
+  if (GAME.phase !== 'pre' && GAME.phase !== 'title') E.controls.classList.toggle('off', fin || busy);
 }
 
 // ---------- 자리·카메라 ----------
@@ -15061,11 +14258,11 @@ function finKindGeos() {
   const G2 = {};
   // 음반: 종이 재킷 + 오른쪽으로 삐져나온 판
   G2.lp = _vm([
-    [rbox(0.31, 0.31, 0.007, 0.003, 1), '#fffaf0'],
+    [RBox.create(0.31, 0.31, 0.007, 0.003, 1), '#fffaf0'],
     [new THREE.CylinderGeometry(0.146, 0.146, 0.003, 30).rotateX(Math.PI / 2).translate(0.085, 0, -0.0075), '#1b1828']
   ]); // 판은 재킷 뒤에 (겹치면 외곽선이 재킷 앞으로 비쳐 나옴)
   // 포스터
-  G2.poster = _vm([[rbox(0.28, 0.37, 0.004, 0.002, 1), '#fffaf0']]);
+  G2.poster = _vm([[RBox.create(0.28, 0.37, 0.004, 0.002, 1), '#fffaf0']]);
   // 흰 티셔츠 (어깨를 잡고 펼쳐 듦)
   {
     const s = new THREE.Shape();
@@ -15093,8 +14290,8 @@ function finKindGeos() {
   // 스케치북: 파란 표지 + 종이 + 위쪽 스프링
   {
     const parts = [
-      [rbox(0.36, 0.27, 0.012, 0.004, 1), '#2f5bd8'],
-      [rbox(0.342, 0.252, 0.005, 0.002, 1).translate(0, 0, 0.0065), '#fffaf0']
+      [RBox.create(0.36, 0.27, 0.012, 0.004, 1), '#2f5bd8'],
+      [RBox.create(0.342, 0.252, 0.005, 0.002, 1).translate(0, 0, 0.0065), '#fffaf0']
     ];
     for (let i = 0; i < 9; i++) parts.push([new THREE.TorusGeometry(0.011, 0.0022, 5, 12).rotateY(Math.PI / 2).translate(-0.14 + i * 0.035, 0.134, 0.004), '#8d93a8']);
     G2.book = _vm(parts);
@@ -15540,7 +14737,7 @@ function finRelease(m) {
 }
 
 // ---------- 무대에 올라온 팬 (매 프레임) ----------
-function finFan(m, t, dt, beat) {
+function finFan(m, t, dt, _) {
   const fan = m.fin,
     p = m.p;
   if (!fan || !FIN.on) {
@@ -16600,7 +15797,7 @@ function handBack(kI, kP, W, mat, thick = 0.027, pad = 0.019) {
   x.addScaledVector(y, -x.dot(y)).normalize(); // 새끼 → 검지
   const z = new THREE.Vector3().crossVectors(x, y).normalize();
   const L = len + 0.01,
-    g = rbox(wid, L, thick, 0.021, 4),
+    g = RBox.create(wid, L, thick, 0.021, 4),
     p = g.attributes.position;
   for (let i = 0; i < p.count; i++) {
     const t = clamp(p.getY(i) / L + 0.5, 0, 1);
@@ -17117,8 +16314,9 @@ const SMELLY = new SmellyScene({
   BAND: BAND,
   randomLook: randomLook
 });
-const BAR = new BartenderScene({ SC: SC, UI: UI, CROWD: CROWD });
+const BAR = new BartenderScene({ SC, UI, CROWD });
 const MEGA = new MegaphoneScene({ SC, UI, CROWD, BAND, PLAYER, aimCamera, stopShow });
+const FBI = new FBIScene({ SC, UI, CROWD, PLAYER, stopShow });
 
 function initScene() {
   const canvas = document.getElementById('scene');
@@ -17267,10 +16465,10 @@ function frame(dt) {
   itlTick();
   reactUpdate(dt, t);
   finTick(dt, t);
-  if (!MEGA.on) directorUpdate(dt, t, audible, beat);
+  if (!MEGA.on && !FBI.on) directorUpdate(dt, t, audible, beat);
   crowdUpdate(dt, t, beat);
   METEOR.update(dt, t);
-  hypeUpdate(dt, t, beat);
+  hypeUpdate(dt, beat);
   updateWindowFaces(dt, t, beat);
   fxUpdate(dt);
   updateMe(dt, t);

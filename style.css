@@ -421,6 +421,13 @@ button {
   justify-content: center;
 }
 
+.fbi-action {
+  color: #fff;
+  background: #263852;
+  font-weight: 900;
+  justify-content: center;
+}
+
 .game-over-card {
   text-align: center;
   background: var(--paper);

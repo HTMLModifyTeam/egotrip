@@ -486,7 +486,7 @@ export class Person {
         }
         bg.computeVertexNormals();
       }
-      rig.add(bg, L.beardColor || hair, p => [
+      rig.add(bg, L.beardColor || hair, () => [
         [Bn.jaw, 0.9],
         [hb, 0.1]
       ], M4([hc.x, hc.y - R * 0.34, hc.z + R * 0.13], [-0.32, 0, 0], [R * 0.93, R * 0.78, R * 0.93]));

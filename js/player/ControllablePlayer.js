@@ -1,4 +1,4 @@
-import * as THREE from 'three';
+import { Vector3, Euler, MathUtils } from 'three';
 
 const KEY_DIRECTIONS = Object.freeze({
   KeyW: 'forward',
@@ -26,11 +26,11 @@ export default class ControllablePlayer {
     this.enabled = false;
     this.keys = new Set();
     this.buttons = new Set();
-    this.anchor = new THREE.Vector3();
-    this.offset = new THREE.Vector3();
-    this.direction = new THREE.Vector3();
-    this.forward = new THREE.Vector3();
-    this.lookEuler = new THREE.Euler(0, 0, 0, 'YXZ');
+    this.anchor = new Vector3();
+    this.offset = new Vector3();
+    this.direction = new Vector3();
+    this.forward = new Vector3();
+    this.lookEuler = new Euler(0, 0, 0, 'YXZ');
     this.lookYaw = 0;
     this.lookPitch = 0;
     this.lookPointerId = null;
@@ -71,9 +71,7 @@ export default class ControllablePlayer {
       this.offset.set(0, 0, 0);
       this.#readCameraLook();
       this.#bindLook();
-    } else {
-      this.#unbindLook();
-    }
+    } else this.#unbindLook();
     if (this.pad) this.pad.hidden = !this.enabled;
     return this.enabled;
   }
@@ -113,20 +111,16 @@ export default class ControllablePlayer {
     const localZ = this.direction.z;
     const cos = Math.cos(this.lookYaw);
     const sin = Math.sin(this.lookYaw);
-    this.direction.set(
-      localX * cos + localZ * sin,
-      0,
-      -localX * sin + localZ * cos
-    ).normalize().multiplyScalar(this.speed * Math.min(dt, 0.05));
-    this.offset.x = THREE.MathUtils.clamp(this.offset.x + this.direction.x, -this.bounds.x, this.bounds.x);
-    this.offset.z = THREE.MathUtils.clamp(this.offset.z + this.direction.z, this.bounds.zMin, this.bounds.zMax);
+    this.direction.set(localX * cos + localZ * sin, 0, -localX * sin + localZ * cos).normalize().multiplyScalar(this.speed * Math.min(dt, 0.05));
+    this.offset.x = MathUtils.clamp(this.offset.x + this.direction.x, -this.bounds.x, this.bounds.x);
+    this.offset.z = MathUtils.clamp(this.offset.z + this.direction.z, this.bounds.zMin, this.bounds.zMax);
     this.SC.camera.position.copy(this.anchor).add(this.offset);
   }
 
   #readCameraLook() {
     this.forward.set(0, 0, -1).applyQuaternion(this.SC.camera.quaternion);
     this.lookYaw = Math.atan2(-this.forward.x, -this.forward.z);
-    this.lookPitch = Math.asin(THREE.MathUtils.clamp(this.forward.y, -1, 1));
+    this.lookPitch = Math.asin(MathUtils.clamp(this.forward.y, -1, 1));
   }
 
   #applyCameraLook() {
@@ -172,11 +166,7 @@ export default class ControllablePlayer {
     if (!this.enabled || event.pointerId !== this.lookPointerId) return;
     event.preventDefault();
     this.lookYaw -= event.movementX * this.lookSensitivity;
-    this.lookPitch = THREE.MathUtils.clamp(
-      this.lookPitch - event.movementY * this.lookSensitivity,
-      -1.45,
-      1.45
-    );
+    this.lookPitch = MathUtils.clamp(this.lookPitch - event.movementY * this.lookSensitivity, -1.45, 1.45);
     this.#applyCameraLook();
   };
 
