@@ -1,7 +1,7 @@
 import { canvasTex } from '../utils/Canvas.js';
 import { seeded } from '../utils/Random.js';
 
-export class HerringboneTexture {
+export default class HerringboneTexture {
   static #BASE = '#8a4a22';
   static #COLORS = ['#a35a2b', '#b4683a', '#9a5327', '#c0773f', '#8f4c25', '#ad6334', '#b86f3c'];
   static #LENGTH = 128;

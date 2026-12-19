@@ -81,3 +81,14 @@ export function applyVertexColor(geo, color, m) {
   g.setAttribute('color', new THREE.BufferAttribute(a, 3));
   return g;
 }
+
+/**
+ * Applies vertex colors to multiple geometries and merges them into one geometry.
+ *
+ * @param {Array<[THREE.BufferGeometry, THREE.ColorRepresentation, THREE.Matrix4?]>} parts
+ * An array of geometry parts, each containing a geometry, color, and optional transformation matrix.
+ * @returns {THREE.BufferGeometry} The merged geometry with vertex colors.
+ */
+export function mergeVertexColors(parts) {
+  return mergeVC(parts.map(p => applyVertexColor(p[0], p[1], p[2])));
+}

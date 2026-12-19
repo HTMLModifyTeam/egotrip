@@ -1,7 +1,7 @@
 import { canvasTex } from '../utils/Canvas.js';
 import { seeded } from '../utils/Random.js';
 
-export class SkyTexture {
+export default class SkyTexture {
   static #GRADIENT = [[0, '#4f9ff0'], [0.45, '#9fd0fb'], [0.72, '#ffe3b0'], [1, '#ffb470']];
   static #BUILDINGS = ['#d98e62', '#c96f55', '#e4ad7d', '#b8604c', '#c77a4a'];
 

@@ -16,6 +16,7 @@ export function canvasTex(w, h, draw, rep) {
   draw(c.getContext('2d'), w, h);
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.SRGBColorSpace;
+  t.minFilter = t.magFilter = THREE.NearestFilter;
   t.anisotropy = 4;
   if (rep) {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;

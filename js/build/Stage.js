@@ -52,7 +52,7 @@ const STAGE_FIXTURES = [
  * @param {THREE.Group} group 
  * @param {*} BK 
  */
-function _bakeInto(group, BK) {
+function bakeInto(group, BK) {
   group.updateMatrixWorld(true);
   group.traverse(o => {
     if (!o.isMesh) return;
@@ -234,11 +234,7 @@ export default class StageBuilder {
     const rng = seeded(31);
     const starColors = ['#ffd54a', '#ffe9a0', '#f2b531'];
     for (let i = 0; i < 34; i++) {
-      const star = StageBuilder.#starGeometry(rng.range(0.05, 0.13)).translate(
-        rng.range(-half + 0.4, half - 0.4),
-        y - 0.012,
-        rng.range(z0 + 0.3, z1 - 0.3)
-      );
+      const star = StageBuilder.#starGeometry(rng.range(0.05, 0.13)).translate(rng.range(-half + 0.4, half - 0.4), y - 0.012, rng.range(z0 + 0.3, z1 - 0.3));
       VENUE._bk.unlit.push([star, rng.pick(starColors)]);
     }
 
@@ -289,7 +285,7 @@ export default class StageBuilder {
     const place = (object, { x, z, ry }) => {
       object.position.set(x, this.y, z);
       object.rotation.y = ry;
-      _bakeInto(object, this.VENUE._bk);
+      bakeInto(object, this.VENUE._bk);
     };
     place(makeAmp(), STAGE_PROPS.amp);
     for (const spec of STAGE_PROPS.monitors) place(makeMonitor(), spec);
@@ -305,12 +301,8 @@ export default class StageBuilder {
     const lensPositions = [];
 
     for (const dz of [-0.11, 0.11]) chrome.push(StageBuilder.#railAlongX(0.022, TRUSS_WIDTH, 8, 0, y, z + dz));
-    for (let x = -TRUSS_WIDTH / 2 + 0.3; x < TRUSS_WIDTH / 2; x += 0.9) {
-      chrome.push(StageBuilder.#railAlongZ(0.012, 0.22, 6, x, y, z));
-    }
-    for (const x of [-3.6, 0, 3.6]) {
-      chrome.push(new THREE.CylinderGeometry(0.02, 0.02, room.h - y, 8).translate(x, (room.h + y) / 2, z));
-    }
+    for (let x = -TRUSS_WIDTH / 2 + 0.3; x < TRUSS_WIDTH / 2; x += 0.9) chrome.push(StageBuilder.#railAlongZ(0.012, 0.22, 6, x, y, z));
+    for (const x of [-3.6, 0, 3.6]) chrome.push(new THREE.CylinderGeometry(0.02, 0.02, room.h - y, 8).translate(x, (room.h + y) / 2, z));
 
     VENUE.fixtures = [];
     for (const { x, color, aim } of STAGE_FIXTURES) {
@@ -330,9 +322,7 @@ export default class StageBuilder {
 
     const forward = V3(0, 0, 1);
     for (const { pos, dir, col } of VENUE.fixtures) {
-      const disc = new THREE.CircleGeometry(0.076, 20)
-        .applyQuaternion(new THREE.Quaternion().setFromUnitVectors(forward, dir))
-        .translate(pos.x + dir.x * 0.141, pos.y + dir.y * 0.141, pos.z + dir.z * 0.141);
+      const disc = new THREE.CircleGeometry(0.076, 20).applyQuaternion(new THREE.Quaternion().setFromUnitVectors(forward, dir)).translate(pos.x + dir.x * 0.141, pos.y + dir.y * 0.141, pos.z + dir.z * 0.141);
       VENUE._bk.unlit.push([disc, col]);
     }
 

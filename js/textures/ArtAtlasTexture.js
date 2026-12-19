@@ -1,7 +1,7 @@
 import { canvasTex } from '../utils/Canvas.js';
 import { seeded } from '../utils/Random.js';
 
-export class ArtAtlasTexture {
+export default class ArtAtlasTexture {
   static #CELL_WIDTH = 256;
   static #HEIGHT = 320;
   static #PALETTES = [
@@ -31,6 +31,12 @@ export class ArtAtlasTexture {
     return ArtAtlasTexture.#HEIGHT;
   }
 
+  /**
+   * @param {CanvasRenderingContext2D} g 
+   * @param {*} rnd 
+   * @param {string[]} palette 
+   * @param {Number} index 
+   */
   static #paintCell(g, rnd, palette, index) {
     const W = ArtAtlasTexture.#CELL_WIDTH;
     const H = ArtAtlasTexture.#HEIGHT;
