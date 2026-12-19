@@ -8,14 +8,19 @@ const KEY_DIRECTIONS = Object.freeze({
   KeyA: 'left',
   ArrowLeft: 'left',
   KeyD: 'right',
-  ArrowRight: 'right'
+  ArrowRight: 'right',
+  Space: 'up',
+  ShiftLeft: 'down',
+  ShiftRight: 'down'
 });
 
 const DIRECTION_VECTORS = Object.freeze({
-  forward: [0, -1],
-  back: [0, 1],
-  left: [-1, 0],
-  right: [1, 0]
+  forward: [0, 0, -1],
+  back: [0, 0, 1],
+  left: [-1, 0, 0],
+  right: [1, 0, 0],
+  up: [0, 1, 0],
+  down: [0, -1, 0]
 });
 
 export default class ControllablePlayer {
@@ -24,6 +29,7 @@ export default class ControllablePlayer {
     this.speed = speed;
     this.bounds = bounds;
     this.enabled = false;
+    this.noclip = false;
     this.keys = new Set();
     this.buttons = new Set();
     this.anchor = new Vector3();
@@ -76,6 +82,15 @@ export default class ControllablePlayer {
     return this.enabled;
   }
 
+  setNoclip(enabled) {
+    this.noclip = Boolean(enabled);
+    this.#clearInput();
+    this.pad?.querySelectorAll('[data-player-dir="up"], [data-player-dir="down"]').forEach(button => {
+      button.hidden = !this.noclip;
+    });
+    return this.noclip;
+  }
+
   capturePose() {
     if (!this.SC.camera) return null;
     return {
@@ -101,19 +116,32 @@ export default class ControllablePlayer {
     const active = new Set([...this.keys, ...this.buttons]);
     this.direction.set(0, 0, 0);
     for (const dir of active) {
-      const [x, z] = DIRECTION_VECTORS[dir] || [0, 0];
+      if ((dir === 'up' || dir === 'down') && !this.noclip) continue;
+      const [x, y, z] = DIRECTION_VECTORS[dir] || [0, 0, 0];
       this.direction.x += x;
+      this.direction.y += y;
       this.direction.z += z;
     }
     if (this.direction.lengthSq() === 0) return;
 
     const localX = this.direction.x;
+    const localY = this.direction.y;
     const localZ = this.direction.z;
     const cos = Math.cos(this.lookYaw);
     const sin = Math.sin(this.lookYaw);
-    this.direction.set(localX * cos + localZ * sin, 0, -localX * sin + localZ * cos).normalize().multiplyScalar(this.speed * Math.min(dt, 0.05));
-    this.offset.x = MathUtils.clamp(this.offset.x + this.direction.x, -this.bounds.x, this.bounds.x);
-    this.offset.z = MathUtils.clamp(this.offset.z + this.direction.z, this.bounds.zMin, this.bounds.zMax);
+    if (this.noclip) {
+      this.forward.set(0, 0, -1).applyQuaternion(this.SC.camera.quaternion);
+      this.direction.copy(this.forward).multiplyScalar(-localZ);
+      this.direction.x += localX * cos;
+      this.direction.z += -localX * sin;
+      this.direction.y += localY;
+      this.direction.normalize().multiplyScalar(this.speed * Math.min(dt, 0.05));
+      this.offset.add(this.direction);
+    } else {
+      this.direction.set(localX * cos + localZ * sin, 0, -localX * sin + localZ * cos).normalize().multiplyScalar(this.speed * Math.min(dt, 0.05));
+      this.offset.x = MathUtils.clamp(this.offset.x + this.direction.x, -this.bounds.x, this.bounds.x);
+      this.offset.z = MathUtils.clamp(this.offset.z + this.direction.z, this.bounds.zMin, this.bounds.zMax);
+    }
     this.SC.camera.position.copy(this.anchor).add(this.offset);
   }
 
@@ -178,7 +206,7 @@ export default class ControllablePlayer {
 
   #onKeyDown(event) {
     const dir = KEY_DIRECTIONS[event.code];
-    if (!this.enabled || !dir) return;
+    if (!this.enabled || !dir || ((dir === 'up' || dir === 'down') && !this.noclip)) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     this.keys.add(dir);

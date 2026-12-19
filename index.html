@@ -32,18 +32,30 @@
     <div id="customMenu" class="custom-menu" aria-label="Custom actions">
       <button id="customToggle" class="custom-toggle" aria-expanded="false" aria-controls="customPanel">MENU <kbd>E</kbd></button>
       <div id="customPanel" class="custom-panel" hidden>
-        <button id="bandCrazy" class="pill custom-action crazy-action" aria-label="Make Band Crazy">Make Band Crazy</button>
-        <button id="playerToggle" class="pill custom-action player-action" aria-pressed="false">Player OFF</button>
-        <button id="fight" class="pill custom-action" aria-label="Fight People">Fight People</button>
-        <button id="meteor" class="pill custom-action meteor-action" aria-label="Summon meteor">Meteor</button>
-        <button id="smellyPerson" class="pill custom-action smelly-action" aria-label="Bring in a smelly person">Smelly Person</button>
-        <button id="bartenderRiot" class="pill custom-action riot-action" aria-label="Bartender throws bottles and the crowd fights back">Bartender Riot</button>
-        <button id="megaphone" class="pill custom-action megaphone-action" aria-label="Blow a megaphone">Megaphone</button>
-        <button id="fbi" class="pill custom-action fbi-action" aria-label="FBI agents raid the room">FBI!</button>
+        <div class="menu-tabs" role="tablist" aria-label="Menu category">
+          <button id="playerTab" class="menu-tab" type="button" role="tab" aria-selected="false" aria-controls="playerTabPanel">Player</button>
+          <button id="sceneTab" class="menu-tab active" type="button" role="tab" aria-selected="true" aria-controls="sceneTabPanel">Scene</button>
+        </div>
+        <div id="playerTabPanel" class="menu-tab-content" role="tabpanel" aria-labelledby="playerTab" hidden>
+          <button id="playerToggle" class="pill custom-action player-action" aria-pressed="false">Player OFF</button>
+          <button id="noclipToggle" class="pill custom-action player-action" aria-pressed="false">Noclip OFF</button>
+        </div>
+        <div id="sceneTabPanel" class="menu-tab-content scene-tab-content" role="tabpanel" aria-labelledby="sceneTab">
+          <button id="bandCrazy" class="pill custom-action crazy-action" aria-label="Make Band Crazy">Make Band Crazy</button>
+          <button id="uninvitedKid" class="pill custom-action kid-action" aria-label="An uninvited kid and mother arrive">Uninvited Kid</button>
+          <button id="fight" class="pill custom-action" aria-label="Fight People">Fight People</button>
+          <button id="meteor" class="pill custom-action meteor-action" aria-label="Summon meteor">Meteor</button>
+          <button id="smellyPerson" class="pill custom-action smelly-action" aria-label="Bring in a smelly person">Smelly Person</button>
+          <button id="bartenderRiot" class="pill custom-action riot-action" aria-label="Bartender throws bottles and the crowd fights back">Bartender Riot</button>
+          <button id="megaphone" class="pill custom-action megaphone-action" aria-label="Blow a megaphone">Megaphone</button>
+          <button id="fbi" class="pill custom-action fbi-action" aria-label="FBI agents raid the room">FBI!</button>
+        </div>
       </div>
     </div>
     <div id="playerPad" class="player-pad" aria-label="Player movement" hidden>
+      <button type="button" data-player-dir="up" aria-label="Fly up" hidden>＋</button>
       <button type="button" data-player-dir="forward" aria-label="Move forward">▲</button>
+      <button type="button" data-player-dir="down" aria-label="Fly down" hidden>−</button>
       <button type="button" data-player-dir="left" aria-label="Move left">◀</button>
       <button type="button" data-player-dir="back" aria-label="Move backward">▼</button>
       <button type="button" data-player-dir="right" aria-label="Move right">▶</button>

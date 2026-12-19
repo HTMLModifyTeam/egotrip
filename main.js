@@ -25,6 +25,7 @@ import FightScene from './js/scenes/FightScene.js';
 import MegaphoneScene from './js/scenes/MegaphoneScene.js';
 import MeteorScene from './js/scenes/MeteorScene.js';
 import SmellyScene from './js/scenes/SmellyScene.js';
+import UninvitedKidScene from './js/scenes/UninvitedKidScene.js';
 import { canvasTex } from './js/utils/Canvas.js';
 import { cyl, latheY, mesh } from './js/utils/GeomUtils.js';
 import { inSet, isChordTone, isGuide, nearestAllowed, nearestPC, parseChord, parseForm, stepAllowed } from './js/utils/Harmony.js';
@@ -8166,6 +8167,10 @@ function crowdUpdate(dt, t, beat) {
     MEGA.update(dt, t, beat);
     return;
   }
+  if (UNINVITED_KID.on) {
+    UNINVITED_KID.update(dt, t, beat);
+    return;
+  }
   if (SMELLY.on) {
     SMELLY.update(dt, t, beat);
     return;
@@ -11571,7 +11576,9 @@ function initUI() {
     bartenderRiot: $('bartenderRiot'),
     megaphone: $('megaphone'),
     fbi: $('fbi'),
+    uninvitedKid: $('uninvitedKid'),
     playerToggle: $('playerToggle'),
+    noclipToggle: $('noclipToggle'),
     customMenu: $('customMenu'),
     customToggle: $('customToggle'),
     customPanel: $('customPanel'),
@@ -11594,12 +11601,43 @@ function initUI() {
   UI.el.pause.onclick = () => pauseGame();
   UI.el.nextSong.onclick = () => nextSong();
   UI.el.customToggle.onclick = () => toggleCustomMenu();
+  const menuTabs = [...document.querySelectorAll('.menu-tab')];
+  const activateMenuTab = tab => {
+    for (const item of menuTabs) {
+      const selected = item === tab;
+      item.classList.toggle('active', selected);
+      item.setAttribute('aria-selected', String(selected));
+      const panel = document.getElementById(item.getAttribute('aria-controls'));
+      if (panel) panel.hidden = !selected;
+    }
+  };
+  menuTabs.forEach((tab, index) => {
+    tab.onclick = () => activateMenuTab(tab);
+    tab.onkeydown = event => {
+      if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? menuTabs.length - 1 : (index + (event.key === 'ArrowRight' ? 1 : -1) + menuTabs.length) % menuTabs.length;
+      menuTabs[next].focus();
+      activateMenuTab(menuTabs[next]);
+    };
+  });
   UI.el.playerToggle.onclick = () => {
     const enabled = PLAYER.setEnabled(!PLAYER.enabled);
     UI.el.playerToggle.textContent = enabled ? 'Player ON' : 'Player OFF';
     UI.el.playerToggle.setAttribute('aria-pressed', String(enabled));
     closeCustomMenu();
     if (!enabled) aimCamera();
+  };
+  UI.el.noclipToggle.onclick = () => {
+    const enabled = PLAYER.setNoclip(!PLAYER.noclip);
+    UI.el.noclipToggle.textContent = enabled ? 'Noclip ON' : 'Noclip OFF';
+    UI.el.noclipToggle.setAttribute('aria-pressed', String(enabled));
+    if (enabled && !PLAYER.enabled) {
+      PLAYER.setEnabled(true);
+      UI.el.playerToggle.textContent = 'Player ON';
+      UI.el.playerToggle.setAttribute('aria-pressed', 'true');
+    }
+    closeCustomMenu();
   };
   UI.el.bandCrazy.onclick = () => { closeCustomMenu(); makeBandCrazy(); };
   UI.el.fight.onclick = () => { closeCustomMenu(); FIGHT.start(); };
@@ -11608,6 +11646,7 @@ function initUI() {
   UI.el.bartenderRiot.onclick = () => { closeCustomMenu(); BAR.start(); }
   UI.el.megaphone.onclick = () => { closeCustomMenu(); MEGA.start(); }
   UI.el.fbi.onclick = () => { closeCustomMenu(); FBI.start(); }
+  UI.el.uninvitedKid.onclick = () => { closeCustomMenu(); UNINVITED_KID.start(); }
   $('gameOverHome').onclick = () => location.reload();
   // 첫 화면은 아무 데나 눌러도 시작
   UI.el.title.addEventListener('click', e => {
@@ -15314,6 +15353,7 @@ const SMELLY = new SmellyScene({
   BAND: BAND,
   randomLook: randomLook
 });
+const UNINVITED_KID = new UninvitedKidScene({ SC, UI, CROWD, randomLook });
 const BAR = new BartenderScene({ SC, UI, CROWD });
 const MEGA = new MegaphoneScene({ SC, UI, CROWD, BAND, PLAYER, aimCamera, stopShow });
 const FBI = new FBIScene({ SC, UI, CROWD, PLAYER, stopShow });
