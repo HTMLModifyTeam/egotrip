@@ -1,10 +1,13 @@
 import * as THREE from 'three';
 import { OutlineEffect } from 'three/addons/effects/OutlineEffect.js';
 import VenueBuilder from '../../js/build/Venue.js';
+import { fitNearPlane } from '../../js/core/fitNearPlane.js';
 import { NOW, STYLE } from '../../js/data/data.js';
 import { LAYOUT } from '../../js/data/LAYOUT.js';
+import { metalMat, toonMat } from '../../js/objects/Material.js';
+import { latheY } from '../../js/utils/GeomUtils.js';
 import { clamp } from '../../js/utils/Math.js';
-import { fitNearPlane } from '../../js/core/fitNearPlane.js';
+import { mergeVertexColors, toonVC } from '../../js/utils/Vertex.js';
 
 const SC = {
   renderer: null,
@@ -13,7 +16,6 @@ const SC = {
   camera: null,
   portrait: true
 };
-let VENUE = null;
 let GHOST = null;
 
 const NIGHT = {
@@ -109,10 +111,11 @@ function initStyle(renderer) {
   STYLE.ready = true;
 }
 
+const CAMERA_NAME = '무대';
 function updateClock() {
   const now = new Date();
   if (GHOST) GHOST.visible = now.getHours() === 3;
-  $('night-clock').textContent = clockFormat.format(now);
+  $('night-clock').textContent = `${CAMERA_NAME} ${clockFormat.format(now)}`;
 }
 
 function setProgress(fraction) {
@@ -133,6 +136,36 @@ function startGame() {
   setInterval(updateClock, 1000);
   $('title').classList.add('hide');
   document.body.classList.add('night-mode');
+}
+
+function buildBell() {
+  const top = 2.42, H = LAYOUT.room.h;
+  const g = new THREE.Group();
+  g.position.set(2.8, top, -14.2);
+
+  const swing = new THREE.Group();
+  g.add(swing);
+  swing.add(new THREE.Mesh(latheY([
+    [0.012, 0],
+    [0.032, -0.012],
+    [0.052, -0.05],
+    [0.064, -0.12],
+    [0.088, -0.19],
+    [0.118, -0.235],
+    [0.12, -0.246],
+    [0.102, -0.24],
+    [0.072, -0.19],
+    [0.05, -0.12],
+    [0.036, -0.05],
+    [0.01, -0.022]
+  ], 22), metalMat(STYLE.pal.brass, 0.25, { outline: 0.003 })));
+  swing.add(new THREE.Mesh(mergeVertexColors([
+    [new THREE.SphereGeometry(0.024, 10, 8).translate(0, -0.225, 0), '#3a2a1e'],
+    [new THREE.CylinderGeometry(0.006, 0.006, 0.4, 6).translate(0, -0.44, 0), '#fff4de'],
+    [new THREE.SphereGeometry(0.022, 8, 6).translate(0, -0.65, 0), '#ee4a2c']
+  ]), toonVC({ outline: 0.002 })));
+  g.add(new THREE.Mesh(new THREE.CylinderGeometry(0.011, 0.011, H - top, 6).translate(0, (H - top) / 2, 0), toonMat('#2a2630', { outline: 0.002 })));
+  SC.scene.add(g);
 }
 
 function createGhost() {
@@ -300,8 +333,6 @@ function loop() {
   NOW.last = now;
   NOW.dt = dt;
   NOW.t += dt;
-  VENUE?.setMood?.(0, NOW.t);
-  VENUE?.update?.(dt, NOW.t);
   floatGhost(NOW.t);
   render();
 }
@@ -312,7 +343,8 @@ async function boot() {
   initScene();
   setProgress(0.4);
   await nextFrame();
-  VENUE = VenueBuilder.build(SC.scene, { night: true });
+  VenueBuilder.build(SC.scene, { night: true });
+  buildBell();
   GHOST = createGhost();
   setProgress(0.8);
   await nextFrame();
