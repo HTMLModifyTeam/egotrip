@@ -13,11 +13,17 @@ export function canvasTex(w, h, draw, rep) {
   const c = document.createElement('canvas');
   c.width = w;
   c.height = h;
-  draw(c.getContext('2d'), w, h);
-  const t = new THREE.CanvasTexture(c);
+  // 정적 그림은 픽셀을 한 번만 읽어 보관한다. 모바일에서 캔버스 자체를 WebGL에 올릴 때 빈 그림이 되는 경로를 피한다.
+  const ctx = c.getContext('2d', { willReadFrequently: true });
+  draw(ctx, w, h);
+  const pixels = ctx.getImageData(0, 0, w, h).data;
+  const t = new THREE.DataTexture(new Uint8Array(pixels.buffer, pixels.byteOffset, pixels.byteLength), w, h);
   t.colorSpace = THREE.SRGBColorSpace;
+  t.flipY = true;
   t.minFilter = t.magFilter = THREE.NearestFilter;
+  t.generateMipmaps = false;
   t.anisotropy = 4;
+  t.needsUpdate = true;
   if (rep) {
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.repeat.set(rep[0], rep[1]);

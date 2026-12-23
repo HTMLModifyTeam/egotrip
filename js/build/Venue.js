@@ -65,8 +65,9 @@ function createBuckets() {
 }
 
 export default class VenueBuilder {
-  constructor(scene) {
+  constructor(scene, options = {}) {
     this.scene = scene;
+    this.night = !!options.night;
     this.room = LAYOUT.room;
     this.pal = STYLE.pal;
 
@@ -248,7 +249,7 @@ export default class VenueBuilder {
     this.bk.wood.push(...frames);
 
     const skyMaterial = basicMat('#ffffff', {
-      map: SkyTexture.create(),
+      map: SkyTexture.create({ night: this.night }),
       side: THREE.DoubleSide,
       fog: false
     });
@@ -350,7 +351,7 @@ export default class VenueBuilder {
     StageBuilder.build(venue, root, add);
     AudienceBuilder.build(venue, add);
     DecorBuilder.build(venue, root, add);
-    LightBuilder.build(venue, scene, root);
+    LightBuilder.build(venue, scene, root, { night: this.night });
     BucketFinisher.build(venue, root, add);
   }
 
@@ -359,13 +360,19 @@ export default class VenueBuilder {
     this.buildWalls();
     this.buildTrim();
     this.buildWindows();
-    this.buildSunlight();
+    if (!this.night) this.buildSunlight();
     this.buildCeiling();
     this.buildContents();
+    if (this.night) {
+      for (const name of ['lit', 'glowSmall', 'glowBig', 'neon', 'neonGlow', 'lensGlow']) {
+        const fixture = this.root.getObjectByName(name);
+        if (fixture) fixture.visible = false;
+      }
+    }
     return this.venue;
   }
 
-  static build(scene) {
-    return new VenueBuilder(scene).build();
+  static build(scene, options = {}) {
+    return new VenueBuilder(scene, options).build();
   }
 }

@@ -68,8 +68,9 @@ const NEON_FLICKER_CHANCE = 0.25;
 const NEON_BASE_GLOW = 0.5;
 
 export default class LightBuilder {
-  constructor(venue, scene, root) {
+  constructor(venue, scene, root, options = {}) {
     this.venue = venue;
+    this.night = !!options.night;
     this.scene = scene;
     this.root = root;
     this.lights = venue.lights;
@@ -80,19 +81,21 @@ export default class LightBuilder {
     this.shaking = false;
   }
 
-  static build(VENUE, scene, root) {
-    return new LightBuilder(VENUE, scene, root).build();
+  static build(VENUE, scene, root, options = {}) {
+    return new LightBuilder(VENUE, scene, root, options).build();
   }
 
   buildAmbient() {
-    this.scene.fog = new THREE.Fog(FOG.color, FOG.near, FOG.far);
-    const hemi = new THREE.HemisphereLight(HEMI.sky, HEMI.ground, HEMI.intensity);
+    const fog = this.night ? { color: '#171626', near: 16, far: 75 } : FOG;
+    const hemiCfg = this.night ? { sky: '#101526', ground: '#17121c', intensity: 0.08 } : HEMI;
+    this.scene.fog = new THREE.Fog(fog.color, fog.near, fog.far);
+    const hemi = new THREE.HemisphereLight(hemiCfg.sky, hemiCfg.ground, hemiCfg.intensity);
     this.scene.add(hemi);
     this.lights.hemi = hemi;
   }
 
   buildSun() {
-    const sun = new THREE.DirectionalLight(SUN.color, SUN.intensity);
+    const sun = new THREE.DirectionalLight(this.night ? '#7d8dbb' : SUN.color,this.night ? 0 : SUN.intensity);
     const target = V3(...SUN.target);
     const direction = this.venue.sunDir.clone().normalize();
 
@@ -114,7 +117,7 @@ export default class LightBuilder {
 
   buildSpots() {
     for (const [name, cfg] of Object.entries(SPOTS)) {
-      const spot = new THREE.SpotLight(cfg.color, cfg.base, SPOT_DISTANCE, cfg.angle, cfg.penumbra, SPOT_DECAY);
+      const spot = new THREE.SpotLight(cfg.color, this.night ? 0 : cfg.base, SPOT_DISTANCE, cfg.angle, cfg.penumbra, SPOT_DECAY);
       spot.position.set(...cfg.pos);
       spot.target.position.set(...cfg.aim);
       spot.userData.base = cfg.base;
@@ -127,7 +130,7 @@ export default class LightBuilder {
 
   buildBarLight() {
     const cfg = BAR_LIGHT;
-    const light = new THREE.PointLight(cfg.color, cfg.intensity, cfg.distance, cfg.decay);
+    const light = new THREE.PointLight(cfg.color, this.night ? 0 : cfg.intensity, cfg.distance, cfg.decay);
     light.position.set(cfg.x, cfg.y, LAYOUT.crowd.barZ + cfg.zOffset);
     this.scene.add(light);
     this.lights.bar = light;
@@ -140,7 +143,7 @@ export default class LightBuilder {
     for (const [name, cfg] of Object.entries(SPOTS)) {
       const spot = this.lights[name];
       const scale = name === 'key' ? keyScale : 1;
-      spot.intensity = (cfg.base + cfg.gain * h) * scale;
+      spot.intensity = this.night ? 0 : (cfg.base + cfg.gain * h) * scale;
 
       if (cfg.sway) {
         const aim = spot.userData.aim;

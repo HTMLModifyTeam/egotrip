@@ -34,6 +34,7 @@ import { pick, rand, randi, seeded, shuffle } from './js/utils/Random.js';
 import { chordAt, dynCut, dynGain, levelFor } from './js/utils/Sound.js';
 import { M4, V3 } from './js/utils/Vector.js';
 import { applyVertexColor, mergeVC, mergeVertexColors, toonVC } from './js/utils/Vertex.js';
+import { fitNearPlane } from './js/core/fitNearPlane.js';
 
 // ===================== 장면 · 시작 · 루프 =====================
 const SC = {
@@ -662,11 +663,13 @@ const PACK = {
 
 async function packBegin() {
   if (!PACK.p) {
-    PACK.p = decodePack(f => {
+    const task = decodePack(f => {
+      if (PACK.p !== task) return; // Ignore late samples from a failed attempt.
       PACK.f = f;
       if (PACK.on) PACK.on(f);
     });
-    PACK.p.catch(() => { });
+    PACK.p = task;
+    task.catch(() => { }); // bootSoon can start decoding before the UI binds.
   }
   return PACK.p;
 }
@@ -689,7 +692,7 @@ async function decodePack(onProgress) {
   if (!P) throw new Error('소리 묶음을 못 불러왔습니다');
   const keys = Object.keys(P.meta);
   let done = 0;
-  const sets = {};
+  const sets = {}, voiceClips = [];
   const worker = async (key) => {
     const meta = P.meta[key];
     const buf = await decodeAB(ctx, b64ToAB(P.data[key]));
@@ -719,7 +722,7 @@ async function decodePack(onProgress) {
       (sets[set] = sets[set] || []).push(s);
       s.rr = m[3] ? +m[3] : 0;
     } else if (key.startsWith('V_')) {
-      (AE.voiceClips = AE.voiceClips || []).push(s);
+      voiceClips.push(s);
     } else if (key[0] === 'D') {
       sets.D = sets.D || {};
       sets.D[key.slice(1)] = s;
@@ -731,6 +734,7 @@ async function decodePack(onProgress) {
   await Promise.all(keys.map(worker));
   for (const k in sets) if (Array.isArray(sets[k])) sets[k].sort((a, b) => a.m - b.m || a.rr - b.rr);
   AE.sets = sets;
+  AE.voiceClips = voiceClips;
   (AE.at || (AE.at = {})).sets = performance.now(); // 불러오기 시각 기록 (점검용)
   // 합성 소리·잔향 (맨 처음부터 따로 만들고 있던 것을 여기서 받음)
   Object.assign(AE.syn, await synthBegin());
@@ -11525,7 +11529,9 @@ function syncLoading() {
   if (percentLabel) percentLabel.textContent = percent + "%";
   if (track) track.setAttribute("aria-valuenow", String(percent));
   if (UI.el.start) {
+    UI.wantStart = false;
     UI.el.start.disabled = !ready || LOADING.failed;
+    if (LOADING.failed) UI.el.start.classList.add('retry');
     if (ready && !LOADING.failed) UI.el.startLabel.textContent = "시작";
   }
 }
@@ -11673,7 +11679,11 @@ function initUI() {
     }
   });
   const tryDecode = async () => {
-    if (!window.JAZZ_AUDIO) return;
+    if (!window.JAZZ_AUDIO) {
+      LOADING.failed = true;
+      return;
+    }
+
     try {
       createAudio();
       PACK.on = f => {
@@ -11700,21 +11710,22 @@ function initUI() {
       failLoading(e);
     }
   };
-  const packMissing = () => {
-    LOADING.failed = true;
-    failLoading(new Error('소리 파일(audio.js)을 찾지 못했습니다'));
-  };
-
-  if (window.__audioReady) tryDecode();
-  else if (window.__audioFailed) packMissing();
-  else window.addEventListener('audiopack', () => {
-    if (window.__audioFailed) packMissing();
-    else tryDecode();
-  });
+  window.addEventListener('audiopack', tryDecode);
+  if (window.__audioReady || window.__audioFailed) tryDecode();
 }
 
 function titleTap() {
   if (UI.playing || UI.starting) return;
+  if (UI.el.start.classList.contains('retry')) {
+    // The next gesture both unlocks audio and requests one fresh copy.
+    UI.el.start.classList.remove('retry');
+    UI.el.start.disabled = true;
+    PACK.p = null;
+    PACK.f = 0;
+    UI.el.fill.style.width = '0%';
+    AE.decoded = false;
+    window.loadAudioPack(true);
+  }
   if (AE.decoded) {
     startGame();
     return;
@@ -11724,8 +11735,7 @@ function titleTap() {
   try {
     if (!AE.ctx) createAudio();
     if (AE.ctx.state !== 'running') AE.ctx.resume().catch(() => { });
-  } catch { }
-  UI.el.startLabel.textContent = '곧 시작';
+  } catch { UI.el.startLabel = window.__audioReady ? '곧 시작' : '소리 준비 중'; }
 }
 
 function syncMode() {
@@ -12497,15 +12507,15 @@ function throwGifts(n, win = 2.5, kinds = null) {
     s: m.p.root.position.z + rand(-3, 3)
   })).sort((a, b) => b.s - a.s).slice(0, n);
   for (const { m } of pool) REACT.later(rand(0, win), () => {
-      if (m.override || (m.act && m.act.story)) return;
-      m.pending = null;
-      m.act = {
-        k: 'throw',
-        t0: NOW.t,
-        until: NOW.t + 0.95,
-        kind: kinds ? pick(kinds) : null
-      };
-    });
+    if (m.override || (m.act && m.act.story)) return;
+    m.pending = null;
+    m.act = {
+      k: 'throw',
+      t0: NOW.t,
+      until: NOW.t + 0.95,
+      kind: kinds ? pick(kinds) : null
+    };
+  });
 }
 
 function actThrow(p, a, F, t) {
@@ -15362,6 +15372,7 @@ function initScene() {
   const canvas = document.getElementById('scene');
   const dpr = window.devicePixelRatio || 1;
   const renderer = new THREE.WebGLRenderer({ canvas, powerPreference: 'high-performance' });
+  fitNearPlane(renderer);
   renderer.setPixelRatio(Math.min(dpr, 1.75));
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.autoUpdate = false;

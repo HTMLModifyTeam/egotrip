@@ -734,6 +734,7 @@ button {
   opacity: 0
 }
 
+#start.retry b,
 #start:disabled {
   background: #f1e2c6;
   color: var(--ink);
@@ -1180,5 +1181,11 @@ button:focus-visible {
   /* animationend 이벤트는 유지 */
   #special.nope {
     animation-duration: .01ms
+  }
+}
+
+@supports not (inset: 0) {
+  #scene, #controls, #marks, #stem.hint #ribbon::before, .screen, #special .fill {
+    top: 0; right: 0; bottom: 0; left: 0;
   }
 }

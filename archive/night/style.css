@@ -1,0 +1,163 @@
+:root {
+  --ink: #221a2b;
+  --paper: #fffaf0;
+  --bg: #818181;
+  --cobalt: #2f5bd8;
+  --vermilion: #ee4a2c;
+  --fd: "Hahmlet", "Noto Serif KR", serif;
+  --ft: "IBM Plex Sans KR", "Noto Sans KR", sans-serif;
+  --sat: env(safe-area-inset-top, 0px);
+  --sab: env(safe-area-inset-bottom, 0px);
+}
+
+* {
+  box-sizing: border-box
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--ft);
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior: none;
+  touch-action: none
+}
+
+html, body.night-mode {
+  background: #02030a;
+}
+body.night-mode > :not(#scene) {
+  display: none !important;
+}
+body.night-mode #scene {
+  filter: brightness(.18);
+}
+
+#scene {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block
+}
+
+/* ---------- 첫 화면: 제목과 시작 버튼 하나 (아무 데나 눌러도 시작) ---------- */
+#title {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: center;
+  cursor: pointer;
+  padding: calc(max(7vh, 56px) + var(--sat)) 16px calc(8vh + var(--sab));
+}
+
+#title.hide {
+  display: none
+}
+
+.logo {
+  display: block;
+  width: min(92vw, 560px);
+  height: auto;
+  max-height: 42vh;
+  transform: rotate(-3.5deg);
+  overflow: visible;
+}
+
+.logo text {
+  font-family: var(--fd);
+  font-weight: 900;
+  font-size: 150px;
+  letter-spacing: -4px;
+  fill: var(--ink);
+  stroke: var(--paper);
+  stroke-width: 26px;
+  stroke-linejoin: round;
+  paint-order: stroke fill
+}
+
+.logo text.em {
+  fill: var(--vermilion)
+}
+
+
+@media (min-aspect-ratio:1/1) {
+  #title {
+    padding-top: calc(4vh + 32px + var(--sat));
+    padding-bottom: calc(6vh + var(--sab))
+  }
+
+  .logo {
+    max-height: 47vh
+  }
+}
+
+.title-actions {
+  width: min(330px, 80vw);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 15px;
+  flex: none;
+}
+
+.loading {
+  width: 100%;
+  color: var(--ink);
+  font: 700 13px var(--ft);
+}
+
+.loading[hidden] {
+  display: none;
+}
+
+.loading.has-error .loading-track i {
+  background: #c9362b;
+}
+
+.loading-meta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin: 0 4px 7px;
+}
+
+.loading-track {
+  height: 12px;
+  overflow: hidden;
+  border: 2px solid var(--ink);
+  background: rgba(255, 250, 240, .88);
+}
+
+.loading-track i {
+  display: block;
+  width: 0%;
+  height: 100%;
+  background: linear-gradient(90deg, #ffb935, var(--vermilion));
+  transition: width .2s ease-out;
+}
+
+#night-clock {
+  position: fixed; z-index: 20; left: 50%; bottom: calc(18px + var(--sab)); transform: translateX(-50%);
+  display: none; padding: 7px 13px; color: rgba(224, 230, 255, .92);
+  background: rgba(5, 7, 17, .58); border: 1px solid rgba(190, 204, 255, .18);
+  font: 500 13px/1.1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .16em;
+  text-shadow: 0 0 12px rgba(160, 179, 255, .55); pointer-events: none;
+}
+body.night-mode > #night-clock { display: block !important; }
+
+@supports not (inset: 0) {
+  #scene, #title {
+    top: 0; right: 0; bottom: 0; left: 0;
+  }
+}
