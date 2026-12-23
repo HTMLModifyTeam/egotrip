@@ -57,7 +57,7 @@ const NOD_LOOK_DROP = 0.4; // How far her gaze dips with each nod
 
 const LOOKS = {
   kid: { name: 'uninvited-kid', top: '#46a8dd', pants: '#405078', h: 0.69, w: 0.78, hairColor: '#493020' },
-  mom: { name: 'angry-mother', top: '#c94c45', pants: '#3e3540', h: 1.02, w: 1.0, hairColor: '#32231f' },
+  mom: { name: 'angry-mother', fem: true, top: '#c94c45', hair: "long", pants: '#3e3540', h: 1.02, w: 1.0, hairColor: '#32231f', beard: false },
 };
 
 export default class UninvitedKidScene extends BaseScene {
@@ -96,8 +96,7 @@ export default class UninvitedKidScene extends BaseScene {
 
   createPerson(seed, overrides) {
     // randomLook may return null (the default injected stub does), so fall back to an empty look.
-    const look = Object.assign(this.randomLook(seed) ?? {}, overrides);
-    const person = new Person(look, { lod: 1 });
+    const person = new Person(Object.assign(this.randomLook(seed) ?? {}, overrides), { lod: 1 });
     this.SC.scene.add(person.root);
     return person;
   }

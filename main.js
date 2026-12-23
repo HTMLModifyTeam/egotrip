@@ -8,7 +8,9 @@ import Soloist from './js/audio/soloist.js';
 import SusVoice from './js/audio/susvoice.js';
 import { anchor, bar } from './js/build/Objects.js';
 import VenueBuilder from './js/build/Venue.js';
+import { fitNearPlane } from './js/core/fitNearPlane.js';
 import PerfMonitor from './js/core/PerfMonitor.js';
+import { initStyle } from './js/core/toonStyle.js';
 import { AUTO, AUTO_LOOK } from './js/data/auto.js';
 import { BONE, NOW, PEOPLE, STYLE } from './js/data/data.js';
 import { FACE_DEF, FACES, PEOPLE_MAT, SHOCK_FACES } from './js/data/faces.js';
@@ -34,7 +36,6 @@ import { pick, rand, randi, seeded, shuffle } from './js/utils/Random.js';
 import { chordAt, dynCut, dynGain, levelFor } from './js/utils/Sound.js';
 import { M4, V3 } from './js/utils/Vector.js';
 import { applyVertexColor, mergeVC, mergeVertexColors, toonVC } from './js/utils/Vertex.js';
-import { fitNearPlane } from './js/core/fitNearPlane.js';
 
 // ===================== 장면 · 시작 · 루프 =====================
 const SC = {
@@ -54,78 +55,6 @@ const GAME = {
 };
 const PLAYER = new ControllablePlayer({ SC });
 const Perf = new PerfMonitor(GAME, SC);
-
-// ===== 05_style.js =====
-// ===================== 그림체: 셀 셰이딩 + 잉크 외곽선 =====================
-// 모든 장면 요소는 이 파일의 재질·도우미만 써서 같은 그림체를 유지한다.
-// - 사람·가구·벽: toonMat / toonVC (단계 음영)
-// - 금속(놋쇠·크롬·심벌): metalMat (환경 반사) — 외곽선은 똑같이 붙음
-// - 외곽선: OutlineEffect가 재질의 userData.outlineParameters를 읽음 (outline() 도우미)
-function makeGradient(stops) {
-  const n = stops.length, data = new Uint8Array(n * 4);
-  for (let i = 0; i < n; i++) {
-    const v = Math.round(clamp(stops[i], 0, 1) * 255);
-    data[i * 4] = v;
-    data[i * 4 + 1] = v;
-    data[i * 4 + 2] = v;
-    data[i * 4 + 3] = 255;
-  }
-  const t = new THREE.DataTexture(data, n);
-  t.minFilter = t.magFilter = THREE.NearestFilter;
-  t.generateMipmaps = false;
-  t.needsUpdate = true;
-  return t;
-}
-
-// 금속이 반사할 가게 조명 (따뜻한 천장등, 창문 하늘, 색 무대 조명)
-function buildStyleEnv(renderer) {
-  const s = new THREE.Scene();
-  const room = new THREE.Mesh(new THREE.SphereGeometry(20, 32, 16), new THREE.MeshBasicMaterial({
-    side: THREE.BackSide,
-    vertexColors: true
-  }));
-  const pos = room.geometry.attributes.position,
-    col = new Float32Array(pos.count * 3),
-    c = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) {
-    const y = pos.getY(i) / 20;
-    if (y > 0.35) c.set('#fff6e6').multiplyScalar(1.0);
-    else if (y > 0.0) c.set('#ffe0b0').multiplyScalar(0.95);
-    else if (y > -0.3) c.set('#d79a5e').multiplyScalar(0.7);
-    else c.set('#6a3a1e').multiplyScalar(0.55);
-    col[i * 3] = c.r;
-    col[i * 3 + 1] = c.g;
-    col[i * 3 + 2] = c.b;
-  }
-  room.geometry.setAttribute('color', new THREE.BufferAttribute(col, 3));
-  s.add(room);
-  const panel = (w, h, color, k, p, look) => {
-    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({
-      color: new THREE.Color(color).multiplyScalar(k),
-      side: THREE.DoubleSide
-    }));
-    m.position.set(...p);
-    m.lookAt(...look);
-    s.add(m);
-  };
-  panel(10, 3, '#ffffff', 6, [0, 15, 0], [0, 0, 0]); // 천장 조명
-  panel(6, 6, '#bfe3ff', 3.2, [-17, 4, -2], [0, 2, 0]); // 왼쪽 창 하늘
-  panel(6, 6, '#ffd9a0', 4, [17, 5, 3], [0, 2, 0]); // 오른쪽 노을빛
-  panel(3, 3, '#ff6aa0', 5, [6, 10, -12], [0, 0, 0]); // 분홍 무대등
-  panel(3, 3, '#6aa8ff', 5, [-8, 9, 10], [0, 0, 0]); // 파란 무대등
-  const pm = new THREE.PMREMGenerator(renderer);
-  const rt = pm.fromScene(s, 0.02);
-  pm.dispose();
-  return rt.texture;
-}
-
-function initStyle(renderer) {
-  if (STYLE.ready) return;
-  STYLE.env = buildStyleEnv(renderer); // 기본: 그림자 쪽도 너무 어둡지 않게, 밝은 쪽은 또렷하게
-  STYLE.grad = makeGradient([0.34, 0.34, 0.58, 1.0, 1.0, 1.0]);
-  STYLE.gradSoft = makeGradient([0.55, 0.75, 0.75, 1.0, 1.0, 1.0]);
-  STYLE.ready = true;
-}
 
 function tubeAlong(points, r, seg = 40, rs = 10, closed = false) {
   return new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(p => V3(p[0], p[1], p[2])), closed, 'catmullrom', 0.2), seg, r, rs, closed);
@@ -15388,7 +15317,6 @@ function initScene() {
   SC.effect = new OutlineEffect(renderer, {
     defaultThickness: 0.006,
     defaultColor: STYLE.outlineColor,
-    defaultAlpha: 1,
     defaultKeepAlive: true
   });
   // 1인칭 트럼펫은 따로 그림 (화면 비율이 바뀌어도 모양 유지)

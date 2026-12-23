@@ -152,7 +152,6 @@ body.night-mode #scene {
   display: none; padding: 7px 13px; color: rgba(224, 230, 255, .92);
   background: rgba(5, 7, 17, .58); border: 1px solid rgba(190, 204, 255, .18);
   font: 500 13px/1.1 ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .16em;
-  text-shadow: 0 0 12px rgba(160, 179, 255, .55); pointer-events: none;
 }
 body.night-mode > #night-clock { display: block !important; }
 

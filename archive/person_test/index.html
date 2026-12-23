@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PERSON SEED TEST</title>
+    <link rel="stylesheet" href="style.css">
+    <script type="importmap">
+      {"imports": {
+        "three": "https://threejs.org/build/three.module.js",
+        "three/addons/": "https://threejs.org/examples/jsm/"
+      }}</script>
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <aside class="scene-hud" aria-label="Scene controls and person position">
+      <div id="person_position">X 0.00&nbsp;&nbsp; Y 0.00&nbsp;&nbsp; Z 0.00</div>
+      <div class="camera-hint">Drag to orbit · wheel / pinch to zoom</div>
+    </aside>
+    <details class="look-panel" id="look_panel">
+      <summary>Person Look Data</summary>
+      <div class="look-content">
+        <label class="field-label" for="look_mode">Look mode</label>
+        <select id="look_mode">
+          <option value="seed">Seeded</option>
+          <option value="custom">Custom JSON</option>
+        </select>
+        <label class="field-label" for="look_json">Look data</label>
+        <textarea id="look_json" spellcheck="false" aria-label="Person look JSON"></textarea>
+        <details class="options-panel" id="options_panel">
+          <summary>Person Data Option</summary>
+          <textarea id="person_options_json" spellcheck="false" aria-label="Person constructor options JSON">{
+          "seated": false,
+          "lod": 0,
+          "seatY": 0.46,
+          "feetFwd": 0.42
+        }</textarea>
+        </details>
+        <div class="look-actions">
+          <button type="button" id="apply_look">Apply Data</button>
+          <button type="button" id="import_look">Import JSON</button>
+          <button type="button" id="export_look">Export JSON</button>
+          <input type="file" id="look_file" accept="application/json,.json" hidden>
+        </div>
+        <label class="field-label" for="face_expression">Face expression</label>
+        <select id="face_expression"></select>
+        <label class="check-row" for="look_at_camera">
+          <input type="checkbox" id="look_at_camera" checked>
+          Looking at camera
+        </label>
+        <div id="look_status" class="look-status" role="status"></div>
+      </div>
+    </details>
+    <form class="bar" id="seed_form" novalidate>
+      <input type="number" name="seed" id="seed_input" step="1" inputmode="numeric" aria-label="Seed" placeholder="Seed">
+      <button type="submit">Show seed</button>
+      <button type="button" id="seed_random">Randomize</button>
+    </form>
+    <div class="legal-notice">The leakage of internal materials is strictly prohibited.</div>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>
