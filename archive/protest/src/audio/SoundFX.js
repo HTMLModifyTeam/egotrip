@@ -1,0 +1,89 @@
+export default class SoundFX {
+  constructor() {
+    this.ac = null;
+    this.on = false;
+    this.last = {};
+  }
+
+  env(node, t, a, d, v) {
+    const g = this.ac.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(v, t + a);
+    g.gain.exponentialRampToValueAtTime(.001, t + d);
+    node.connect(g).connect(this.out);
+  }
+
+  filter(type, f, q) {
+    const b = this.ac.createBiquadFilter();
+    b.type = type;
+    b.frequency.value = f;
+    b.Q.value = q;
+    return b;
+  }
+
+  burst(type, f, d, v, f2) {
+    const s = this.ac.createBufferSource(), b = this.filter(type, f, 1), t = this.ac.currentTime;
+    s.buffer = this.noise;
+    if (f2) b.frequency.exponentialRampToValueAtTime(f2, t + d);
+    s.connect(b);
+    this.env(b, t, .01, d, v);
+    s.start(t, Math.random());
+    s.stop(t + d);
+  }
+
+  ready(key, gap) {
+    if (!this.on) return false;
+    const t = this.ac.currentTime;
+    if (t - (this.last[key] || 0) < gap) return false;
+    this.last[key] = t;
+    return true;
+  }
+
+  boo() {
+    if (!this.ready('b', .2)) return;
+    const t = this.ac.currentTime;
+    const d = 1.2 + Math.random();
+    const f = 110 + Math.random() * 130;
+    const mix = this.filter('lowpass', 650, 3);
+    this.env(mix, t, .25, d, .09);
+    for (const k of [1, 1.012]) {
+      const o = this.ac.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(f * k, t);
+      o.frequency.linearRampToValueAtTime(f * k * .82, t + d);
+      o.connect(mix);
+      o.start(t);
+      o.stop(t + d);
+    }
+  }
+
+  whoosh() {
+    if (this.ready('w', .08)) this.burst('bandpass', 500, .3, .25, 2200);
+  }
+  thud() {
+    if (this.ready('t', .05)) this.burst('lowpass', 300 + Math.random() * 900, .18, .6);
+  }
+
+  start() {
+    const ac = this.ac = new(window.AudioContext || window.webkitAudioContext)();
+    this.out = ac.createDynamicsCompressor();
+    this.out.connect(ac.destination);
+    this.noise = ac.createBuffer(1, ac.sampleRate * 3, ac.sampleRate);
+    const a = this.noise.getChannelData(0);
+    for (let i = 0; i < a.length; i++) a[i] = Math.random() * 2 - 1;
+    const s = ac.createBufferSource(), g = ac.createGain();
+    s.buffer = this.noise;
+    s.loop = true;
+    g.gain.value = .05;
+    s.connect(this.filter('bandpass', 450, .8)).connect(g).connect(this.out);
+    s.start();
+    document.addEventListener('visibilitychange', () => this.on && (document.hidden ? ac.suspend() : ac.resume()));
+  }
+
+  toggle() {
+    if (!this.ac) this.start();
+    this.on = !this.on;
+    this.on ? this.ac.resume() : this.ac.suspend();
+    return this.on;
+  }
+}

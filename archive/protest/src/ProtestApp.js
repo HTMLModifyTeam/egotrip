@@ -1,0 +1,91 @@
+import * as THREE from 'three';
+import { OutlineEffect } from 'three/addons/effects/OutlineEffect.js';
+import { initStyle } from '../../../js/core/toonStyle.js';
+import { PEOPLE, NOW, STYLE } from '../../../js/data/data.js';
+import { clamp } from '../../../js/utils/Math.js';
+import SoundFX from './audio/SoundFX.js';
+import { initPeopleMaterials } from './chars/materials.js';
+import BooBubbles from './scene/BooBubbles.js';
+import CameraRig from './scene/CameraRig.js';
+import Crowd from './scene/Crowd.js';
+import TrashSystem from './scene/TrashSystem.js';
+import World from './scene/World.js';
+
+export class ProtestApp {
+  constructor(container = document.body) {
+    const r = this.renderer = new THREE.WebGLRenderer();
+    r.shadowMap.enabled = true;
+    r.autoClear = false;
+    r.setPixelRatio(Math.min(devicePixelRatio, 2));
+    initStyle(r);
+
+    this.effect = new OutlineEffect(r, {
+      defaultThickness: 0.006,
+      defaultColor: STYLE.outlineColor,
+      defaultKeepAlive: true
+    });
+
+    container.prepend(r.domElement);
+    initPeopleMaterials();
+    this.sound = new SoundFX();
+    this.world = new World();
+    this.crowd = new Crowd(this.world.scene);
+    this.trash = new TrashSystem(this.world.scene, this.sound);
+    this.boos = new BooBubbles(this.world.scene, this.crowd, this.sound);
+    this.view = new CameraRig(r.domElement);
+    this.resize = () => {
+      r.setSize(innerWidth, innerHeight);
+      this.view.resize(innerWidth, innerHeight);
+    };
+    addEventListener('resize', this.resize);
+    this.resize();
+  }
+
+  loop() {
+    requestAnimationFrame(this.loop.bind(this));
+    this.tick(true);
+  }
+
+  tick(draw) {
+    const n = performance.now();
+    let dt = (n - (NOW.last || n)) / 1000;
+    NOW.last = n;
+    dt = clamp(dt, 0, 0.1);
+    NOW.dt = dt;
+    NOW.t += dt;
+
+    try {
+      this.frame(dt);
+    } catch (err) {
+      tick.errs ??= 0;
+      if (tick.errs++ < 5) console.error(err);
+    }
+    if (draw) this.render();
+  }
+
+  frame(dt) {
+    const t = NOW.t;
+    this.crowd.update(dt, t, p => this.trash.throwFrom(p));
+    this.trash.update(dt);
+    this.view.update();
+    this.world.building.visible = this.view.camera.position.z > -6;
+    this.boos.update(dt, this.view.camera);
+  }
+
+  render() {
+    const R = this.renderer;
+    R.clear();
+    NOW.frame++;
+    PEOPLE.drawing = true;
+    try {
+      this.effect.render(this.world.scene, this.view.camera);
+      R.clearDepth();
+    } finally {
+      PEOPLE.drawing = false;
+    }
+  }
+
+  throwAll() {
+    for (const p of this.crowd.throwers) this.trash.throwFrom(p);
+  }
+}

@@ -1,0 +1,30 @@
+body {
+  margin: 0;
+  overflow: hidden;
+  background: #9db4c8;
+  font-family: sans-serif
+}
+
+canvas {
+  display: block
+}
+
+nav {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
+  display: flex;
+  gap: 8px;
+  justify-content: center
+}
+
+button {
+  font: 700 15px sans-serif;
+  padding: 12px 18px;
+  border: 0;
+  border-radius: 6px;
+  background: #14315c;
+  color: #fff
+}
