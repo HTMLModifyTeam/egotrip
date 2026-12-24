@@ -3,6 +3,8 @@ import { rand } from '../../../../js/utils/Random.js';
 import { label } from './helpers.js';
 
 const HOME = -7.2, SPOT = -5.35; // doorway, and just behind the barrier (z -4.8)
+const LINES = ['조용히 하세요!', '검토 중입니다!', '규정대로 했습니다!', '당장 해산하세요!', '쓰레기 던지지 마세요!', '민원은 서면으로!', '답변은 추후에!', '업무 방해입니다!'];
+const PANIC = ['으악! 그만!', '내 양복!', '점심 먹고 올게요!', '담당자가 없어요!'];
 const PHASES = [
   ['enter', 1.8],
   ['shush', 1.1],
@@ -38,8 +40,15 @@ export default class Official {
     }, { lod: 1 });
     this.root = p.root;
     scene.add(this.root);
-    this.caption = label('조용히 하세요!', 2.7, .7, '#fff4de', '#14315c');
-    this.root.add(this.caption);
+    const bubble = text => {
+      const m = label(text, 3.4, .7, '#fff4de', '#14315c');
+      m.visible = false;
+      this.root.add(m);
+      return { text, m };
+    };
+    this.lines = LINES.map(bubble);
+    this.panic = PANIC.map(bubble);
+    this.line = null;
     this.gait = 0;
     this.walking = false;
     const legs = p.updateLegs.bind(p);
@@ -53,14 +62,26 @@ export default class Official {
     this.active = false;
     this.walking = false;
     this.root.visible = false;
+    if (this.line) this.line.m.visible = false;
   }
 
   enter(name) {
     this.phase = name;
     this.time = 0;
     this.person.setBase(FACE[name]);
-    this.caption.visible = name === 'scold';
-    if (name === 'scold') this.sound?.angry();
+    if (name === 'scold') this.say(this.lines);
+    else if (name === 'scare') this.say(this.panic);
+    else if (name !== 'flee') this.say(null);
+  }
+
+  say(list) {
+    if (this.line) this.line.m.visible = false;
+    if (!list) return;
+    const choices = list.filter(l => l.text !== this.last); // never the same line twice in a row
+    this.line = choices[Math.random() * choices.length | 0];
+    this.last = this.line.text;
+    this.line.m.visible = true;
+    this.sound?.angry(this.line.text);
   }
 
   stride() {
@@ -73,12 +94,10 @@ export default class Official {
       p.bones[bones.foot].quaternion.setFromRotationMatrix(p.bones[bones.shin].matrixWorld).invert().multiply(p.root.quaternion.clone());
     }
   }
-
   arm(side, x, y, z, hand) {
     const p = this.person, sx = side === 'L' ? 1 : -1;
     p.reach(side, p.local(sx * x, y * p.h, z), p.local(sx * 2, .9, -1), null, hand);
   }
-
   update(dt, t, camera, protesters = []) {
     if (!this.phase) {
       if ((this.delay -= dt) > 0) return;
@@ -86,7 +105,7 @@ export default class Official {
       this.root.visible = this.active = true;
       this.enter('enter');
     }
-  
+
     let i = PHASES.findIndex(([n]) => n === this.phase);
     this.time += dt;
     if (this.time >= PHASES[i][1]) {
@@ -137,8 +156,10 @@ export default class Official {
     else c.look.set(0, 1.55, 1.5);
     if (name === 'flee') c.look.set(0, 1.5, HOME - 3);
     p.update(dt, t, t * 2);
-    this.caption.position.set(0, 2.55 + Math.sin(t * 25) * .03, 0);
-    this.caption.scale.setScalar(Math.min(1, this.time * 8));
-    this.caption.quaternion.copy(this.root.quaternion).invert().multiply(camera.quaternion);
+    if (this.line) {
+      const m = this.line.m;
+      m.position.set(0, 2.55 + Math.sin(t * 25) * .03, 0);
+      m.quaternion.copy(this.root.quaternion).invert().multiply(camera.quaternion);
+    }
   }
 }

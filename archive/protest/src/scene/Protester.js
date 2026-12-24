@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { BONE, NOW } from '../../../../js/data/data.js';
 import { Person } from '../../../../js/objects/person.js';
 import { pick, rand } from '../../../../js/utils/Random.js';
-import { addOutline } from '../chars/materials.js';
 import { label, lambert } from './helpers.js';
 
 const SLOGANS = ['검열 반대', '기준을 공개하라', '게임은 죄가 없다', '소통하라', '투명한 심의', '혐규 돌려내!'];
@@ -21,7 +20,6 @@ export default class Protester {
       seed: 1 + rand(0, 999) | 0
     });
 
-    addOutline(p);
     this.root = p.root;
     this.root.position.set(x, 0, z);
     this.root.rotation.y = Math.PI + rand(-.2, .2);
@@ -34,6 +32,9 @@ export default class Protester {
       nod: .6,
       jump: holder ? 0 : rand(0, .5)
     });
+    this.home = p.c.look.clone();
+    this.facing = this.root.rotation.y;
+    this.angry = false;
     this.holder = holder;
     this.period = rand(1.8, 3.5);
     this.clock = rand(0, 2);
@@ -60,7 +61,18 @@ export default class Protester {
   }
 
   /** Returns true on the frame the protester lets go of the trash. */
-  update(dt, t) {
+  update(dt, t, target) {
+    // when the official comes out, everyone turns to him and yells
+    const who = this.person,
+      turn = target ? Math.atan2(target.x - this.root.position.x, target.z - this.root.position.z) : this.facing;
+    this.root.rotation.y += Math.atan2(Math.sin(turn - this.root.rotation.y), Math.cos(turn - this.root.rotation.y)) * Math.min(1, dt * 4);
+    this.root.updateMatrixWorld(true);
+    if (target) who.c.look.set(target.x, 1.6, target.z);
+    else who.c.look.copy(this.home);
+    if (!!target !== this.angry) {
+      this.angry = !!target;
+      who.setBase(target ? 'shout' : 'angry');
+    }
     const p = this.person,
       wave = Math.sin(t * 7 + p.c.phase * 3),
       at = (...v) => p.local(...v);

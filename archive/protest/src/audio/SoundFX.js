@@ -41,7 +41,10 @@ export default class SoundFX {
 
   boo() {
     if (!this.ready('b', .2)) return;
-    const t = this.ac.currentTime, d = 1.2 + Math.random(), f = 110 + Math.random() * 130, mix = this.filter('lowpass', 650, 3);
+    const t = this.ac.currentTime,
+      d = 1.2 + Math.random(),
+      f = 110 + Math.random() * 130,
+      mix = this.filter('lowpass', 650, 3);
     this.env(mix, t, .25, d, .09);
     for (const k of [1, 1.012]) {
       const o = this.ac.createOscillator();
@@ -55,7 +58,7 @@ export default class SoundFX {
   }
 
   // the official's furious "quiet!": three harsh barks, plus a spoken line where the browser has a Korean voice
-  angry() {
+  angry(line = '조용히 하세요!') {
     if (!this.on) return;
     const t = this.ac.currentTime;
     [[0, 230], [.19, 260], [.38, 330]].forEach(([at, f]) => {
@@ -71,7 +74,7 @@ export default class SoundFX {
       o.stop(s + .2);
     });
     if (window.speechSynthesis) {
-      const say = new SpeechSynthesisUtterance('조용히 하세요!');
+      const say = new SpeechSynthesisUtterance(line);
       Object.assign(say, {
         lang: 'ko-KR',
         pitch: .6,
