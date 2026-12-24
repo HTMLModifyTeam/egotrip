@@ -16,7 +16,10 @@ export default class Crowd {
     return this.members.filter(p => !p.holder);
   }
 
-  update(dt, t, onThrow) {
-    for (const p of this.members) if (p.update(dt, t)) onThrow(p);
+  update(dt, t, onThrow, lookAt = null) {
+    for (const p of this.members) {
+      if (lookAt) p.person.c.look.copy(lookAt).setY(1.6);
+      if (p.update(dt, t)) onThrow(p);
+    }
   }
 }

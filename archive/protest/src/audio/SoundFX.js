@@ -41,10 +41,7 @@ export default class SoundFX {
 
   boo() {
     if (!this.ready('b', .2)) return;
-    const t = this.ac.currentTime;
-    const d = 1.2 + Math.random();
-    const f = 110 + Math.random() * 130;
-    const mix = this.filter('lowpass', 650, 3);
+    const t = this.ac.currentTime, d = 1.2 + Math.random(), f = 110 + Math.random() * 130, mix = this.filter('lowpass', 650, 3);
     this.env(mix, t, .25, d, .09);
     for (const k of [1, 1.012]) {
       const o = this.ac.createOscillator();
@@ -57,21 +54,52 @@ export default class SoundFX {
     }
   }
 
+  // the official's furious "quiet!": three harsh barks, plus a spoken line where the browser has a Korean voice
+  angry() {
+    if (!this.on) return;
+    const t = this.ac.currentTime;
+    [[0, 230], [.19, 260], [.38, 330]].forEach(([at, f]) => {
+      const o = this.ac.createOscillator(),
+        mix = this.filter('bandpass', 900, 1.2),
+        s = t + at;
+      o.type = 'square';
+      o.frequency.setValueAtTime(f, s);
+      o.frequency.exponentialRampToValueAtTime(f * .6, s + .17);
+      o.connect(mix);
+      this.env(mix, s, .015, .18, .5);
+      o.start(s);
+      o.stop(s + .2);
+    });
+    if (window.speechSynthesis) {
+      const say = new SpeechSynthesisUtterance('조용히 하세요!');
+      Object.assign(say, {
+        lang: 'ko-KR',
+        pitch: .6,
+        rate: 1.25,
+        volume: 1
+      });
+      speechSynthesis.cancel();
+      speechSynthesis.speak(say);
+    }
+  }
+
   whoosh() {
     if (this.ready('w', .08)) this.burst('bandpass', 500, .3, .25, 2200);
   }
+
   thud() {
     if (this.ready('t', .05)) this.burst('lowpass', 300 + Math.random() * 900, .18, .6);
   }
 
   start() {
-    const ac = this.ac = new(window.AudioContext || window.webkitAudioContext)();
+    const ac = this.ac = new (window.AudioContext || window.webkitAudioContext)();
     this.out = ac.createDynamicsCompressor();
     this.out.connect(ac.destination);
     this.noise = ac.createBuffer(1, ac.sampleRate * 3, ac.sampleRate);
     const a = this.noise.getChannelData(0);
     for (let i = 0; i < a.length; i++) a[i] = Math.random() * 2 - 1;
-    const s = ac.createBufferSource(), g = ac.createGain();
+    const s = ac.createBufferSource(),
+      g = ac.createGain();
     s.buffer = this.noise;
     s.loop = true;
     g.gain.value = .05;
@@ -83,7 +111,11 @@ export default class SoundFX {
   toggle() {
     if (!this.ac) this.start();
     this.on = !this.on;
-    this.on ? this.ac.resume() : this.ac.suspend();
+    if (this.on) this.ac.resume();
+    else {
+      this.ac.suspend();
+      window.speechSynthesis?.cancel();
+    }
     return this.on;
   }
 }

@@ -8,6 +8,7 @@ import { initPeopleMaterials } from './chars/materials.js';
 import BooBubbles from './scene/BooBubbles.js';
 import CameraRig from './scene/CameraRig.js';
 import Crowd from './scene/Crowd.js';
+import Official from './scene/Official.js';
 import TrashSystem from './scene/TrashSystem.js';
 import World from './scene/World.js';
 
@@ -31,6 +32,7 @@ export class ProtestApp {
     this.world = new World();
     this.crowd = new Crowd(this.world.scene);
     this.trash = new TrashSystem(this.world.scene, this.sound);
+    this.official = new Official(this.world.scene, this.sound);
     this.boos = new BooBubbles(this.world.scene, this.crowd, this.sound);
     this.view = new CameraRig(r.domElement);
     this.resize = () => {
@@ -57,17 +59,20 @@ export class ProtestApp {
     try {
       this.frame(dt);
     } catch (err) {
-      tick.errs ??= 0;
-      if (tick.errs++ < 5) console.error(err);
+      this.errors = (this.errors || 0) + 1;
+      if (this.errors <= 5) console.error(err);
     }
     if (draw) this.render();
   }
 
   frame(dt) {
     const t = NOW.t;
-    this.crowd.update(dt, t, p => this.trash.throwFrom(p));
-    this.trash.update(dt);
     this.view.update();
+    this.world.update(dt, this.view.camera);
+    this.official.update(dt, t, this.view.camera, this.crowd.members);
+    const target = this.official.active ? this.official.root.position : null;
+    this.crowd.update(dt, t, p => this.trash.throwFrom(p, target, this.official.active), target);
+    this.trash.update(dt);
     this.world.building.visible = this.view.camera.position.z > -6;
     this.boos.update(dt, this.view.camera);
   }
@@ -86,6 +91,7 @@ export class ProtestApp {
   }
 
   throwAll() {
-    for (const p of this.crowd.throwers) this.trash.throwFrom(p);
+    const target = this.official.active ? this.official.root.position : null;
+    for (const p of this.crowd.throwers) this.trash.throwFrom(p, target, this.official.active);
   }
 }

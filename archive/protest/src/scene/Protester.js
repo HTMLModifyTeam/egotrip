@@ -5,7 +5,7 @@ import { pick, rand } from '../../../../js/utils/Random.js';
 import { addOutline } from '../chars/materials.js';
 import { label, lambert } from './helpers.js';
 
-const SLOGANS = ['검열 반대', '기준을 공개하라', '게임은 죄가 없다', '소통하라', '투명한 심의'];
+const SLOGANS = ['검열 반대', '기준을 공개하라', '게임은 죄가 없다', '소통하라', '투명한 심의', '혐규 돌려내!'];
 
 export default class Protester {
   constructor(x, z, holder) {
