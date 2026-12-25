@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { pick, rand } from '../../../../js/utils/Random.js';
 import { label, lambert } from './helpers.js';
 import poster from './Posters.js';
-import banner from './banners.js';
+import banner from './Banners.js';
 import Scenery from './Scenery.js';
 import NewsCrew from './NewsCrew.js';
 import { SkyClock } from './SkyClock.js';
