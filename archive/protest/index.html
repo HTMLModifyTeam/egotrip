@@ -13,7 +13,20 @@
   </head>
 
   <body>
-    <nav><button id="snd">소리 켜기</button><button id="all">다 같이 던지기</button></nav>
+    <nav class="controls" aria-label="시위 조작">
+      <button id="snd" type="button" aria-label="소리 켜기" title="소리 켜기">🔊</button>
+      <button id="all" type="button">다 같이 던지기</button>
+    </nav>
+    <div class="day-hud">
+      <div class="day-row">
+        <div id="day-text"></div>
+        <div id="time-text"></div>
+      </div>
+      <div class="day-track">
+        <div id="day-progress"></div>
+      </div>
+    </div>
+    <a href="https://aaffffffffff123-lang.github.io/arcade/" target="_blank", rel="noopener" class="support-link">혐규를 후원하세요</a>
     <script type="module" src="./main.js"></script>
   </body>
 </html>

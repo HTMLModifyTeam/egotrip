@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Login</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jsSHA/3.3.3/sha.js"></script>
+  </head>
+
+  <body>
+    <form id="login-form">
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+      <button id="submit-button" type="submit">login</button>
+      <p id="login-message"></p>
+    </form>
+
+    <div id="protected-content" hidden> </div>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

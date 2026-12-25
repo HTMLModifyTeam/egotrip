@@ -12,6 +12,7 @@ import Official from './scene/Official.js';
 import AngryPerson from './scene/AngryPerson.js';
 import TrashSystem from './scene/TrashSystem.js';
 import World from './scene/World.js';
+import { fitNearPlane } from '../../../js/core/fitNearPlane.js';
 
 export class ProtestApp {
   constructor(container = document.body) {
@@ -19,6 +20,7 @@ export class ProtestApp {
     r.shadowMap.enabled = true;
     r.autoClear = false;
     r.setPixelRatio(Math.min(devicePixelRatio, 2));
+    fitNearPlane(r);
     initStyle(r);
 
     this.effect = new OutlineEffect(r, {
