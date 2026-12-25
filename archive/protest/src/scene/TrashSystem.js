@@ -20,6 +20,7 @@ export default class TrashSystem {
     ].map(([g, c]) => [g, lambert(c)]);
     this.tomato = [new THREE.IcosahedronGeometry(.2, 1), lambert('#df332d')];
     this.leaf = lambert('#398546');
+    this.leafShape = new THREE.ConeGeometry(.055, .13, 5);
   }
 
   throwFrom(protester, target = null, tomato = false) {
@@ -41,7 +42,7 @@ export default class TrashSystem {
       v = new THREE.Vector3(rand(-8.5, 8.5), rand(4.1, 10.5), rand(-13, -4.2));
     }
     if (tomato) {
-      const leaf = new THREE.Mesh(new THREE.ConeGeometry(.055, .13, 5), this.leaf);
+      const leaf = new THREE.Mesh(this.leafShape, this.leaf);
       leaf.position.y = .17;
       mesh.add(leaf)
     }
@@ -61,7 +62,7 @@ export default class TrashSystem {
       o.mesh.rotation.x += o.spin * dt;
       o.mesh.rotation.z += o.spin * dt * .7;
       // only bounce off the wall when actually hitting it, below the roof
-      if (!o.target && q.z < -6.85 && v.z < 0 && Math.abs(q.x) < 8 && q.y < 9) {
+      if (q.z < -6.85 && v.z < 0 && Math.abs(q.x) < 8 && q.y < 9) {
         q.z = -6.85;
         v.set(v.x * .2, 0, rand(.5, 2));
         this.sound.thud();

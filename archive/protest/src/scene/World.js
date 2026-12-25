@@ -1,6 +1,8 @@
 import * as THREE from 'three';
-import { lambert, label } from './helpers.js';
-import { rand, pick } from '../../../../js/utils/Random.js';
+import { pick, rand } from '../../../../js/utils/Random.js';
+import { label, lambert } from './helpers.js';
+import poster from './Posters.js';
+import { SkyClock } from './SkyClock.js';
 import { Walker } from './Walker.js';
 
 const UNIT = new THREE.BoxGeometry(1, 1, 1), MATS = new Map();
@@ -16,6 +18,7 @@ export default class World {
     this.dayLength = 120;
     this.dayTime = .35; // seconds per day; 0 = midnight, .5 = noon
     this.lamps = [];
+    this.clock = new SkyClock(this.scene);
     const glowing = (color, emissive, more) => new THREE.MeshLambertMaterial({
       color,
       emissive,
@@ -65,6 +68,11 @@ export default class World {
     const sign = label('게임물관리위원회', 9, 1.3, '#14315c', '#fff');
     sign.position.set(0, 8, -6.9);
     this.building.add(sign);
+    for (const x of [-7, -5.8, -4.3, -2.4, 2.4, 4.1, 5.5, 6.9]) {
+      const p = poster(Math.random() < .7 ? 'protest' : undefined, .95);
+      p.position.set(x, 1.9, -6.95);
+      this.building.add(p);
+    }
   }
 
   makeStreet() {
@@ -131,21 +139,30 @@ export default class World {
   // Every lot faces the protest and stays clear of the road (z 4 to 12).
   makeCity() {
     this.blocks = [];
-    for (let x = -30; x <= 30; x += 7.5) this.makeBuilding(x, 19.5, Math.PI, rand(5, 9)); // across the street
-    for (let x = -30; x <= 30; x += 7.5) this.makeBuilding(x, -18, 0, rand(11, 19)); // skyline behind
+    this.neighborWindows = [];
+    for (let x = -30; x <= 30; x += 7.5) this.makeBuilding(x, 19.5, Math.PI); // across the street
+    for (let x = -30; x <= 30; x += 7.5) this.makeBuilding(x, -18, 0); // skyline behind
     for (const side of [-1, 1]) for (const z of [-9, -1.5]) { // flanks
-      this.makeBuilding(side * 15, z, -side * Math.PI / 2, rand(6, 11));
-      this.makeBuilding(side * 24, z, -side * Math.PI / 2, rand(9, 15));
+      this.makeBuilding(side * 15, z, -side * Math.PI / 2);
+      this.makeBuilding(side * 24, z, -side * Math.PI / 2);
     }
     for (const x of [-22, -11, 11, 22]) this.makeTree(x, 15.6);
     for (const x of [-10.5, 10.5]) for (const z of [-4, 1.5]) this.makeTree(x, z);
   }
 
-  makeBuilding(x, z, turn, h) {
-    const g = new THREE.Group(), w = rand(5.6, 6.6), d = 5, f = d / 2;
+  makeBuilding(x, z, turn) {
+    const floors = 1 + Math.floor(Math.random() * 10),
+      h = 3.2 + (floors - 1) * 1.9,
+      roll = Math.random();
+    if (roll < .15) return this.makeUnfinished(x, z, turn, floors);
+    const g = new THREE.Group(),
+      w = rand(5.6, 6.6),
+      d = 5,
+      f = d / 2;
     const wall = pick(['#d9cbb4', '#b9c7c9', '#e0b9a0', '#9fb0bd', '#d8d4cc', '#c3a89c', '#a9bda8']);
     const trim = pick(['#f1ebdd', '#6d6a66', '#8a7b6c']),
       accent = pick(['#d14a3e', '#254c78', '#3c7962', '#d7942d', '#874d78']);
+    const rent = g.userData.rent = roll < .32;
     this.box(g, [w, h, d], wall, [0, h / 2, 0]);
     this.box(g, [w + .35, .3, d + .35], trim, [0, h + .15, 0]);
     if (Math.random() < .6) this.makeStore(g, w, f, accent);
@@ -155,11 +172,56 @@ export default class World {
       for (let c = -1; c <= 1; c++) {
         this.box(g, [1.2, 1.2, .08], trim, [c * w * .3, y, f + .02]);
         const pane = this.box(g, [1.02, 1.02, .08], '#4a6272', [c * w * .3, y, f + .05]);
-        if (Math.random() < .5) pane.material = this.litWindow;
+        if (!rent) {
+          if (Math.random() < .5) pane.material = this.litWindow;
+          if ((Math.abs(turn) > 1 || Math.abs(turn) < .01) && Math.random() < .24) this.neighborWindows.push({ building: g, pane, x: c * w * .3, y, z: f + .05 });
+        }
         this.box(g, [1.35, .09, .25], trim, [c * w * .3, y - .65, f + .1]);
       }
     }
+
+    if (rent) {
+      const banner = label('임대 010-0000-0000', w * .85, .7, '#ffe36b', '#c0261c');
+      banner.position.set(0, floors > 1 ? 3.6 : 2.3, f + .3);
+      g.add(banner);
+    }
+
+    for (const side of [-1, 1])
+      for (let i = 0, n = Math.floor(rand(0, 4)); i < n; i++) { // side walls
+        const p = poster(undefined, rand(.8, 1.1));
+        p.position.set(side * (w / 2 + .03), rand(1.2, 1.9), -1.6 + i * 1.5);
+        p.rotation.y = side * Math.PI / 2;
+        g.add(p);
+      }
     this.box(g, [1.4, .7, 1.1], '#7b8083', [rand(-1.5, 1.5), h + .65, rand(-1, 1)]);
+    this.addAircons(g, w, d, h);
+    this.place(g, x, z, turn);
+  }
+
+  // outdoor AC units hung at random spots: between front windows and anywhere on the side walls
+  addAircons(g, w, d, h) {
+    this.fan ||= new THREE.CylinderGeometry(.19, .19, .04, 14);
+    const count = Math.floor(rand(2, 4 + h / 3));
+    for (let i = 0; i < count; i++) {
+      const unit = new THREE.Group(), front = h > 5 && Math.random() < .5;
+      this.box(unit, [.6, .46, .3], '#dcdedb', [0, 0, .15]);
+      this.box(unit, [.68, .05, .34], '#55585f', [0, -.27, .16]); // bracket
+      this.box(unit, [.05, rand(.3, .8), .05], '#c9c6bd', [.34, -.4, .03]); // pipe
+      const fan = new THREE.Mesh(this.fan, mat('#3c4146'));
+      fan.rotation.x = Math.PI / 2; fan.position.set(-.08, 0, .31); unit.add(fan);
+      if (front) {
+        const floors = Math.round((h - 3.2) / 1.9);
+        unit.position.set(pick([-1, 1]) * pick([w * .15, w / 2 - .36]), 3.6 + Math.floor(rand(0, floors)) * 1.9 + rand(-.1, .3), d / 2);
+      } else {
+        const side = pick([-1, 1]);
+        unit.position.set(side * w / 2, rand(2.6, Math.max(2.7, h - .4)), rand(-d / 2 + .4, d / 2 - .4));
+        unit.rotation.y = side * Math.PI / 2;
+      }
+      g.add(unit);
+    }
+  }
+
+  place(g, x, z, turn) {
     g.position.set(x, 0, z);
     g.rotation.y = turn;
     this.scene.add(g);
@@ -171,7 +233,7 @@ export default class World {
 
   // two hinged glass doors with frames and handles, a lit room behind them
   makeDoors(g, x, f, frame) {
-    this.box(g, [1.9, 2.05, .04], '#000', [x, 1.02, f + .02]).material = this.inside;
+    this.room(g, [1.9, 2.05, .04], [x, 1.02, f + .02]);
     for (const side of [-1, 1]) {
       const cx = x + side * .47;
       this.box(g, [.86, 1.9, .04], '#fff', [cx, .97, f + .12]).material = this.glass;
@@ -181,13 +243,19 @@ export default class World {
     }
   }
 
+  // vacant (rent) buildings keep a dark room day and night
+  room(g, size, pos) {
+    const m = this.box(g, size, '#2b2a2e', pos);
+    if (!g.userData.rent) m.material = this.inside;
+  }
   makeStore(g, w, f, accent) {
     this.box(g, [w + .08, 2.3, .03], '#4b4a4d', [0, 1.15, f]);
     this.makeDoors(g, w * .26, f, '#33363b');
-    this.box(g, [w * .46, 1.5, .03], '#000', [-w * .22, 1.2, f + .03]).material = this.inside;
+    this.room(g, [w * .46, 1.5, .03], [-w * .22, 1.2, f + .03]);
     this.box(g, [w * .46, 1.5, .04], '#fff', [-w * .22, 1.2, f + .1]).material = this.glass;
     for (let i = 0; i < 4; i++) this.box(g, [.3, rand(.3, .7), .03], pick(['#d14a3e', '#d7942d', '#3c7962']), [-w * .39 + i * w * .11, .8, f + .06]);
     for (let i = 0; i < 8; i++) this.box(g, [w / 8, .09, .9], i % 2 ? '#f6efe0' : accent, [-w / 2 + (i + .5) * w / 8, 2.25, f + .45]).rotation.x = .25;
+    if (g.userData.rent) return;
     const sign = label(pick(['카페', '분식', '서점', '세탁소', '편의점', '문구', '치킨', 'PC방', '꽃집']), w * .6, .55, accent, '#fff6dd');
     sign.position.set(0, 2.8, f + .08);
     g.add(sign);
@@ -202,6 +270,31 @@ export default class World {
     const plate = label(pick(['행복빌딩', '중앙타워', '미래오피스', '한빛빌라']), 2.2, .42, '#2d3036', '#f1ebdd');
     plate.position.set(0, 2.8, f + .08);
     g.add(plate);
+    for (const x of [-2.1, 2.1])
+      if (Math.random() < .7) {
+        const p = poster(undefined, .85);
+        p.position.set(x, 1.35, f + .06);
+        g.add(p);
+      }
+  }
+
+  // bare concrete frame with rebar, scaffolding and safety netting; never lit
+  makeUnfinished(x, z, turn, floors) {
+    const g = new THREE.Group(),
+      h = floors * 2.2;
+    for (let n = 0; n <= floors; n++) this.box(g, [6, .22, 5], '#a5a39d', [0, n * 2.2 + .11, 0]);
+    for (const px of [-2.75, 0, 2.75])
+      for (const pz of [-2.25, 2.25]) {
+        this.box(g, [.35, h, .35], '#918f89', [px, h / 2, pz]);
+        this.box(g, [.05, .9, .05], '#7a4a32', [px, h + .65, pz]);
+      }
+    for (let px = -3; px <= 3; px += 1.5) this.box(g, [.07, h, .07], '#c28a2c', [px, h / 2, 2.85]);
+    for (let y = 1.6; y < h; y += 2.2) this.box(g, [6.1, .08, .5], '#8a6a42', [0, y, 2.75]);
+    this.box(g, [2.4, Math.min(h, 4), .04], '#3f7d5c', [-1.7, h - Math.min(h, 4) / 2, 2.92]);
+    const sign = label('공사중', 2.6, .7, '#ffbf2e', '#221a2b');
+    sign.position.set(1.2, 1.3, 2.97);
+    g.add(sign);
+    this.place(g, x, z, turn);
   }
 
   makeTree(x, z) {
@@ -220,7 +313,17 @@ export default class World {
 
   makeCars() {
     this.cars = [];
-    for (let i = 0; i < 2; i++) this.spawnCar(-22 - i * 26);
+    // shared by every car; no outline around lamps or light beams
+    const noLine = { outlineParameters: { visible: false } };
+    const glow = (color, opacity) => new THREE.MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, blending: THREE.AdditiveBlending, userData: noLine });
+    this.headMat = new THREE.MeshBasicMaterial({ color: '#8f8c80', userData: noLine });
+    this.tailMat = new THREE.MeshBasicMaterial({ color: '#7a1c18', userData: noLine });
+    this.beamMat = glow('#ffe9a8', 0);
+    this.spotMat = glow('#ffe9a8', 0);
+    this.beamShape = new THREE.ConeGeometry(.5, 3.6, 14, 1, true);
+    this.spotShape = new THREE.CircleGeometry(1, 24);
+    this.carLights = [];
+    for (let i = 0; i < 6; i++) this.spawnCar(-45 + i * 17 + rand(-4, 4));
   }
 
   spawnCar(x) {
@@ -237,20 +340,36 @@ export default class World {
         g.add(w);
       }
     for (const wz of [-.38, .38]) {
-      const l = new THREE.Mesh(new THREE.BoxGeometry(.08, .18, .24), lambert('#fff1c4'));
+      const l = new THREE.Mesh(new THREE.BoxGeometry(.08, .18, .24), this.headMat);
       l.position.set(1.48, .65, wz);
       g.add(l);
+      const beam = new THREE.Mesh(this.beamShape, this.beamMat);
+      beam.rotation.z = Math.PI / 2; // narrow end at the lamp
+      beam.position.set(3.3, .58, wz);
+      g.add(beam);
+      this.carLights.push(beam);
     }
-    g.position.set(x, 0, 6.4 + Math.random() * 3.2);
+    const spot = new THREE.Mesh(this.spotShape, this.spotMat); // light on the asphalt
+    spot.rotation.x = -Math.PI / 2; spot.scale.set(2.1, .95, 1); spot.position.set(4.4, .09, 0);
+    g.add(spot);
+    this.carLights.push(spot);
+  
+    const dir = this.cars.length % 2 ? 1 : -1,
+      lane = dir > 0 ? 9.8 : 6.2; // keep right
+    g.position.set(x, 0, lane);
+    g.rotation.y = dir > 0 ? 0 : Math.PI;
+    for (const wz of [-.45, .45]) this.box(g, [.06, .16, .22], '#d8231c', [-1.47, .68, wz]).material = this.tailMat;
     this.scene.add(g);
     this.cars.push({
       mesh: g,
-      speed: rand(5.5, 9)
+      speed: rand(5, 8),
+      dir
     });
   }
 
   updateSky(dt) {
     this.dayTime = (this.dayTime + dt / this.dayLength) % 1;
+    this.clock.update(this.dayTime);
     const angle = (this.dayTime - .25) * Math.PI * 2,
       height = Math.sin(angle);
     const day = THREE.MathUtils.smoothstep(height, -.2, .35),
@@ -265,6 +384,13 @@ export default class World {
     this.plaza.intensity = 14 * night;
     this.litWindow.emissiveIntensity = night;
     this.inside.emissiveIntensity = .9 * night;
+    // car lamps come on at dusk
+    const lamp = THREE.MathUtils.smoothstep(night, .35, .75);
+    this.headMat.color.set('#8f8c80').lerp(new THREE.Color('#fffbe0'), lamp);
+    this.tailMat.color.set('#7a1c18').lerp(new THREE.Color('#ff3b2f'), lamp);
+    this.beamMat.opacity = .16 * lamp;
+    this.spotMat.opacity = .3 * lamp;
+    for (const part of this.carLights) part.visible = lamp > 0;
     for (const l of this.lamps) {
       if (l.glow) l.glow.intensity = 14 * night;
       else {
@@ -277,7 +403,7 @@ export default class World {
   update(dt, camera) {
     this.updateSky(dt);
     this.time += dt;
-    for (const p of this.walkers) p.walk(dt, this.time);
+    for (const p of this.walkers) p.walk(dt, this.time, this.walkers);
     if (camera) {
       // hide every city block that is near the camera or blocks any part of the protest
       const eye = camera.position,
@@ -292,11 +418,17 @@ export default class World {
       });
     }
     for (const c of this.cars) {
-      c.mesh.position.x += c.speed * dt;
-      if (c.mesh.position.x > 55) {
-        c.mesh.position.x = -55 - Math.random() * 18;
-        c.mesh.position.z = 6.4 + Math.random() * 3.2;
-        c.speed = rand(5.5, 9);
+      const p = c.mesh.position;
+      let speed = c.speed;
+      for (const o of this.cars) { // never leave the lane: brake behind the car in front
+        const gap = (o.mesh.position.x - p.x) * c.dir;
+        if (o !== c && o.dir === c.dir && gap > 0 && gap < 7) speed = Math.min(speed, gap < 3.8 ? 0 : o.speed);
+      }
+      p.x += c.dir * speed * dt;
+      if (p.x * c.dir > 55) { // re-enter from the far end, behind any car already waiting there
+        const rear = Math.min(-55, ...this.cars.filter(o => o !== c && o.dir === c.dir).map(o => o.mesh.position.x * c.dir - 8));
+        p.x = c.dir * (rear - rand(0, 12));
+        c.speed = rand(5, 8);
       }
     }
   }

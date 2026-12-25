@@ -3,23 +3,13 @@ import { BONE, NOW } from '../../../../js/data/data.js';
 import { Person } from '../../../../js/objects/person.js';
 import { pick, rand } from '../../../../js/utils/Random.js';
 import { label, lambert } from './helpers.js';
+import { randomLook } from '../data/Look.js';
 
 const SLOGANS = ['검열 반대', '기준을 공개하라', '게임은 죄가 없다', '소통하라', '투명한 심의', '혐규 돌려내!'];
 
 export default class Protester {
   constructor(x, z, holder) {
-    const p = this.person = new Person({
-      skin: pick(['#f6c9a2', '#e8b088', '#fbd9bd']),
-      top: pick(['#ee4a2c', '#2f5bd8', '#13a08a', '#ffbf2e', '#7b3fb0', '#ff7aa8', '#3aa860']),
-      pants: pick(['#22244a', '#3b3b3b', '#7a4222']),
-      hairColor: pick(['#2a2018', '#4a2f1d', '#1d1a18']),
-      hair: pick(['short', 'curly', 'bob', 'long', 'pony', 'bun']),
-      topStyle: pick(['tee', 'hoodie', 'jacket', 'shirt']),
-      glasses: Math.random() < .25 ? '#221a2b' : null,
-      h: rand(.95, 1.06),
-      seed: 1 + rand(0, 999) | 0
-    });
-
+    const p = this.person = new Person(randomLook());
     this.root = p.root;
     this.root.position.set(x, 0, z);
     this.root.rotation.y = Math.PI + rand(-.2, .2);
@@ -35,6 +25,7 @@ export default class Protester {
     this.home = p.c.look.clone();
     this.facing = this.root.rotation.y;
     this.angry = false;
+    this.spot = this.root.position.clone();
     this.holder = holder;
     this.period = rand(1.8, 3.5);
     this.clock = rand(0, 2);
@@ -66,6 +57,21 @@ export default class Protester {
     const who = this.person,
       turn = target ? Math.atan2(target.x - this.root.position.x, target.z - this.root.position.z) : this.facing;
     this.root.rotation.y += Math.atan2(Math.sin(turn - this.root.rotation.y), Math.cos(turn - this.root.rotation.y)) * Math.min(1, dt * 4);
+    // make room: step away from the official, then drift back once he is gone
+    let gx = this.spot.x,
+      gz = this.spot.z;
+    if (target) {
+      const dx = gx - target.x,
+        dz = gz - target.z,
+        d = Math.hypot(dx, dz) || 1,
+        push = Math.max(0, 3.6 - d);
+      gx += dx / d * push;
+      gz = Math.min(3.1, gz + dz / d * push);
+    }
+    const q = this.root.position,
+      k = Math.min(1, dt * 3);
+    q.x += (gx - q.x) * k;
+    q.z += (gz - q.z) * k;
     this.root.updateMatrixWorld(true);
     if (target) who.c.look.set(target.x, 1.6, target.z);
     else who.c.look.copy(this.home);
@@ -85,7 +91,7 @@ export default class Protester {
       this.sign.rotation.z = Math.sin(t * 3 + this.period) * .12;
     } else {
       p.reach('L', at(.38, 1.6 + Math.abs(wave) * .22, .15), at(1, 1, -.3), null, 'fist');
-      p.reach('R', u < .6 ? at(-.3, 1.05, .15) : u < .8 ? at(-.38, 1.7, -.3) : at(-.2, 1.5, .5), at(-1, 1, -.5), null, u < .87 ? 'grip' : 'spread');
+      p.reach('R', u < .6 ? at(-.3, 1.05 * p.h, .15) : u < .8 ? at(-.38, 1.7 * p.h, -.3) : at(-.2, 1.5 * p.h, .5), at(-1, 1, -.5), null, u < .87 ? 'grip' : 'spread');
     }
     p.update(dt, t, t * 2);
     const release = !this.holder && u > .83 && !this.thrown;

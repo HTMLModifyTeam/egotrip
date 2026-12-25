@@ -9,6 +9,7 @@ import BooBubbles from './scene/BooBubbles.js';
 import CameraRig from './scene/CameraRig.js';
 import Crowd from './scene/Crowd.js';
 import Official from './scene/Official.js';
+import AngryPerson from './scene/AngryPerson.js';
 import TrashSystem from './scene/TrashSystem.js';
 import World from './scene/World.js';
 
@@ -33,6 +34,8 @@ export class ProtestApp {
     this.crowd = new Crowd(this.world.scene);
     this.trash = new TrashSystem(this.world.scene, this.sound);
     this.official = new Official(this.world.scene, this.sound);
+    this.neighbor = new AngryPerson(this.world.scene, this.world.neighborWindows, this.sound);
+    this.noise = 0;
     this.boos = new BooBubbles(this.world.scene, this.crowd, this.sound);
     this.view = new CameraRig(r.domElement);
     this.resize = () => {
@@ -71,10 +74,15 @@ export class ProtestApp {
     this.world.update(dt, this.view.camera);
     this.official.update(dt, t, this.view.camera, this.crowd.members);
     const target = this.official.active ? this.official.root.position : null;
-    this.crowd.update(dt, t, p => this.trash.throwFrom(p, target, this.official.active), target);
+    this.crowd.update(dt, t, p => {
+      this.trash.throwFrom(p, target, this.official.active);
+      this.noise = Math.min(5, this.noise + .18);
+    }, target);
     this.trash.update(dt);
+    this.noise = Math.max(0, this.noise - dt * .45);
+    this.neighbor.update(dt, this.noise, this.world.dayTime);
     this.world.building.visible = this.view.camera.position.z > -6;
-    this.boos.update(dt, this.view.camera);
+    this.boos.update(dt, this.view.camera, () => { this.noise = Math.min(5, this.noise + .24); });
   }
 
   render() {
@@ -93,5 +101,6 @@ export class ProtestApp {
   throwAll() {
     const target = this.official.active ? this.official.root.position : null;
     for (const p of this.crowd.throwers) this.trash.throwFrom(p, target, this.official.active);
+    this.noise = Math.min(5, this.noise + this.crowd.throwers.length * .18);
   }
 }

@@ -58,29 +58,34 @@ export default class SoundFX {
   }
 
   // the official's furious "quiet!": three harsh barks, plus a spoken line where the browser has a Korean voice
-  angry(line = '조용히 하세요!') {
+  angry(line = '조용히 하세요!', opt = {}) {
     if (!this.on) return;
     const t = this.ac.currentTime;
-    [[0, 230], [.19, 260], [.38, 330]].forEach(([at, f]) => {
-      const o = this.ac.createOscillator(),
-        mix = this.filter('bandpass', 900, 1.2),
-        s = t + at;
-      o.type = 'square';
-      o.frequency.setValueAtTime(f, s);
-      o.frequency.exponentialRampToValueAtTime(f * .6, s + .17);
-      o.connect(mix);
-      this.env(mix, s, .015, .18, .5);
-      o.start(s);
-      o.stop(s + .2);
-    });
+    if (!opt.noSound) {
+      [[0, 230], [.19, 260], [.38, 330]].forEach(([at, f]) => {
+        const o = this.ac.createOscillator(),
+          mix = this.filter('bandpass', 900, 1.2),
+          s = t + at;
+        o.type = 'square';
+        o.frequency.setValueAtTime(f, s);
+        o.frequency.exponentialRampToValueAtTime(f * .6, s + .17);
+        o.connect(mix);
+        this.env(mix, s, .015, .18, .5);
+        o.start(s);
+        o.stop(s + .2);
+      });
+    }
+
     if (window.speechSynthesis) {
       const say = new SpeechSynthesisUtterance(line);
       Object.assign(say, {
         lang: 'ko-KR',
-        pitch: .6,
-        rate: 1.25,
-        volume: 1
+        pitch: opt.pitch ?? .6,
+        rate: opt.rate ?? 1.25,
+        volume: opt.vol ?? 1
       });
+      // the neighbor (noSound) must not cut off the official mid-sentence
+      if (opt.noSound && speechSynthesis.speaking) return;
       speechSynthesis.cancel();
       speechSynthesis.speak(say);
     }
