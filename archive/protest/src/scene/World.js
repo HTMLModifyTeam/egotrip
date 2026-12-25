@@ -2,6 +2,9 @@ import * as THREE from 'three';
 import { pick, rand } from '../../../../js/utils/Random.js';
 import { label, lambert } from './helpers.js';
 import poster from './Posters.js';
+import banner from './banners.js';
+import Scenery from './Scenery.js';
+import NewsCrew from './NewsCrew.js';
 import { SkyClock } from './SkyClock.js';
 import { Walker } from './Walker.js';
 
@@ -19,6 +22,7 @@ export default class World {
     this.dayTime = .35; // seconds per day; 0 = midnight, .5 = noon
     this.lamps = [];
     this.clock = new SkyClock(this.scene);
+    this.scenery = new Scenery(this.scene);
     const glowing = (color, emissive, more) => new THREE.MeshLambertMaterial({
       color,
       emissive,
@@ -49,11 +53,12 @@ export default class World {
     this.scene.add(sun);
     this.building = new THREE.Group();
     this.scene.add(this.building);
-    this.box(this.scene, [100, .2, 100], '#929596', [0, -.1, 0]);
+    this.box(this.scene, [100, .2, 100], '#929596', [0, -.1, 0]).material = this.scenery.ground;
     this.makeStreet();
     this.makeCity();
     this.makeCars();
     this.makeWalkers();
+    this.news = new NewsCrew(this.scene);
     const b = (s, c, p) => this.box(this.building, s, c, p);
     b([16, 9, 4], '#cfcabf', [0, 4.5, -9]);
     b([17, .5, 4.6], '#55585f', [0, 9.2, -9]);
@@ -139,6 +144,7 @@ export default class World {
   // Every lot faces the protest and stays clear of the road (z 4 to 12).
   makeCity() {
     this.blocks = [];
+    this.doors = [];
     this.neighborWindows = [];
     for (let x = -30; x <= 30; x += 7.5) this.makeBuilding(x, 19.5, Math.PI); // across the street
     for (let x = -30; x <= 30; x += 7.5) this.makeBuilding(x, -18, 0); // skyline behind
@@ -151,6 +157,7 @@ export default class World {
   }
 
   makeBuilding(x, z, turn) {
+    if (Math.random() < .24) return this.makeHouse(x, z, turn);
     const floors = 1 + Math.floor(Math.random() * 10),
       h = 3.2 + (floors - 1) * 1.9,
       roll = Math.random();
@@ -194,6 +201,11 @@ export default class World {
         g.add(p);
       }
     this.box(g, [1.4, .7, 1.1], '#7b8083', [rand(-1.5, 1.5), h + .65, rand(-1, 1)]);
+    if (!rent) for (let n = 0; n < floors - 1; n++) if (Math.random() < .3) { // banners hang between floors
+      const sheet = banner(w * .85);
+      sheet.position.set(0, 4.95 + n * 1.9, f + .2);
+      g.add(sheet);
+    }
     this.addAircons(g, w, d, h);
     this.place(g, x, z, turn);
   }
@@ -225,6 +237,11 @@ export default class World {
     g.position.set(x, 0, z);
     g.rotation.y = turn;
     this.scene.add(g);
+    const door = g.userData.door;
+    if (door) {
+      g.updateMatrixWorld(true);
+      this.doors.push({ inside: g.localToWorld(new THREE.Vector3(door.x, 0, door.z - .2)), front: g.localToWorld(new THREE.Vector3(door.x, 0, door.z + 1.4)) });
+    }
     this.blocks.push({
       group: g,
       bounds: new THREE.Box3().setFromObject(g)
@@ -233,6 +250,7 @@ export default class World {
 
   // two hinged glass doors with frames and handles, a lit room behind them
   makeDoors(g, x, f, frame) {
+    if (!g.userData.rent) g.userData.door = { x, z: f }; // pedestrians can use it
     this.room(g, [1.9, 2.05, .04], [x, 1.02, f + .02]);
     for (const side of [-1, 1]) {
       const cx = x + side * .47;
@@ -297,9 +315,37 @@ export default class World {
     this.place(g, x, z, turn);
   }
 
+  // a low family house: gable roof, one wooden door, chimney, fence
+  makeHouse(x, z, turn) {
+    const g = new THREE.Group(), w = rand(4, 5.2), d = 4, f = d / 2, h = rand(2.4, 3.1);
+    const wall = pick(['#f1e3c6', '#d98e73', '#c7d9c0', '#b8cbe0', '#efe9df']);
+    const roof = pick(['#a5412f', '#3d5a73', '#5b4636', '#3f6b52']);
+    this.box(g, [w, h, d], wall, [0, h / 2, 0]);
+    const slope = .55, half = (d / 2 + .35) / Math.cos(slope), top = h + Math.tan(slope) * (d / 2 + .35) / 2;
+    for (const side of [-1, 1]) {
+      const board = this.box(g, [w + .5, .18, half], roof, [0, top, side * (d / 2 + .35) / 2]);
+      board.rotation.x = side * slope;
+      const snow = this.box(g, [w + .54, .08, half], '#f7fbff', [0, top + .14, side * (d / 2 + .35) / 2]);
+      snow.rotation.x = side * slope;
+      this.scenery.roofSnow.push(snow);
+      snow.visible = this.scenery.style.snow;
+    }
+    for (let i = 1; i <= 4; i++) // stepped gable walls under the roof
+      this.box(g, [w, .3, d * (1 - i * .2)], wall, [0, h + (i - 1) * .3 + .15, 0]);
+    this.box(g, [.45, 1.4, .45], '#8a5a48', [w * .28, h + 1, -.6]);
+    this.box(g, [.95, 1.8, .08], '#6b4a35', [-w * .22, .9, f + .05]);
+    this.box(g, [.07, .12, .1], '#e8d28a', [-w * .22 + .3, .9, f + .1]);
+    this.box(g, [1.3, 1, .08], '#f1ebdd', [w * .2, 1.4, f + .03]);
+    const pane = this.box(g, [1.12, .84, .08], '#4a6272', [w * .2, 1.4, f + .06]);
+    if (Math.random() < .7) pane.material = this.litWindow;
+    for (let px = -w / 2; px <= w / 2; px += .4)
+      if (Math.abs(px + w * .22) > .8) this.box(g, [.1, .6, .06], '#f4efe2', [px, .3, f + .8]);
+    this.place(g, x, z, turn);
+  }
+
   makeTree(x, z) {
     this.box(this.scene, [.22, 1.5, .22], '#6e4a30', [x, .75, z]);
-    const top = new THREE.Mesh(new THREE.IcosahedronGeometry(rand(.8, 1.05), 1), mat('#5f9457'));
+    const top = new THREE.Mesh(new THREE.IcosahedronGeometry(rand(.8, 1.05), 1), this.scenery.leaf);
     top.position.set(x, 2.1, z);
     top.castShadow = true;
     this.scene.add(top);
@@ -307,7 +353,11 @@ export default class World {
 
   makeWalkers() {
     this.walkers = [3.75, 3.75, 3.75, 13.2, 13.2, 14.5, 14.5].map((lane, i) => new Walker(lane, -21 + i * 7));
-    for (const p of this.walkers) this.scene.add(p.root);
+    for (const p of this.walkers) {
+      // only doors on the walker's own side of the road
+      p.doors = this.doors.filter(d => p.lane < 5 ? d.front.z > -5 && d.front.z < 4 : d.front.z > 12);
+      this.scene.add(p.root);
+    }
     this.time = 0;
   }
 
@@ -402,6 +452,9 @@ export default class World {
 
   update(dt, camera) {
     this.updateSky(dt);
+    this.news.update(dt, this.time, this.cars, camera);
+    this.scenery.update(dt, this.scene.background);
+    this.clock.season = this.scenery.season;
     this.time += dt;
     for (const p of this.walkers) p.walk(dt, this.time, this.walkers);
     if (camera) {
@@ -424,6 +477,8 @@ export default class World {
         const gap = (o.mesh.position.x - p.x) * c.dir;
         if (o !== c && o.dir === c.dir && gap > 0 && gap < 7) speed = Math.min(speed, gap < 3.8 ? 0 : o.speed);
       }
+      const van = this.news.inLane; // brake for the news van
+      if (van && c.dir < 0 && p.x > van.position.x && p.x - van.position.x < 7) speed = Math.min(speed, p.x - van.position.x < 3.8 ? 0 : 1.5);
       p.x += c.dir * speed * dt;
       if (p.x * c.dir > 55) { // re-enter from the far end, behind any car already waiting there
         const rear = Math.min(-55, ...this.cars.filter(o => o !== c && o.dir === c.dir).map(o => o.mesh.position.x * c.dir - 8));

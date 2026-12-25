@@ -25,6 +25,14 @@ export class SkyClock {
     this.text = el('font:700 17px/1 ui-monospace,monospace;letter-spacing:.04em;font-variant-numeric:tabular-nums', row);
     this.track = el('height:3px;margin-top:8px;border-radius:5px;background:rgba(255,255,255,.2);overflow:hidden', this.hud);
     this.progress = el('height:100%;width:0;background:linear-gradient(90deg,#ffd34d,#ffad68);border-radius:5px', this.track);
+
+    const link = document.createElement('a');
+    link.href = 'https://aaffffffffff123-lang.github.io/arcade/';
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.textContent = '혐규를 후원하세요';
+    link.style.cssText = 'position:fixed;right:calc(12px + env(safe-area-inset-right,0px));bottom:calc(14px + env(safe-area-inset-bottom,0px));padding:10px 14px;border-radius:10px;background:#ffbf2e;color:#221a2b;font:700 14px system-ui,sans-serif;text-decoration:none;z-index:4';
+    document.body?.appendChild(link);
   }
 
   update(time) {
@@ -34,7 +42,7 @@ export class SkyClock {
     this.sun.position.set(Math.cos(a) * 55, Math.sin(a) * 30, -55);
     this.moon.position.set(-Math.cos(a) * 55, -Math.sin(a) * 30, -55);
     const minutes = Math.floor(time * 144) * 10, pad = n => String(n).padStart(2, '0');
-    this.dayText.textContent = `${this.day}일차`;
+    this.dayText.textContent = `${this.day}일차 ${this.season || ''}`;
     this.text.textContent = `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
     this.progress.style.width = `${time * 100}%`;
     this.hud.setAttribute('aria-label', `${this.day}일차, ${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`);
