@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { OutlineEffect } from 'three/addons/effects/OutlineEffect.js';
 import VenueBuilder from '../../js/build/Venue.js';
-import { fitNearPlane } from '../../js/core/fitNearPlane.js';
+import { fitNearPlane } from '/libs/fitNearPlane.js';
 import { NOW, STYLE } from '../../js/data/data.js';
 import { LAYOUT } from '../../js/data/LAYOUT.js';
 import { metalMat, toonMat } from '../../js/objects/Material.js';

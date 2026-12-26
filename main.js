@@ -8,7 +8,7 @@ import Soloist from './js/audio/soloist.js';
 import SusVoice from './js/audio/susvoice.js';
 import { anchor, bar } from './js/build/Objects.js';
 import VenueBuilder from './js/build/Venue.js';
-import { fitNearPlane } from './js/core/fitNearPlane.js';
+import { fitNearPlane } from '/libs/fitNearPlane.js';
 import PerfMonitor from './js/core/PerfMonitor.js';
 import { initStyle } from './js/core/toonStyle.js';
 import { AUTO, AUTO_LOOK } from './js/data/auto.js';
