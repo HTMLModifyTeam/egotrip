@@ -2854,8 +2854,7 @@ function handQuat(fingerDir, palmDir, side) {
 
 // ---------- 표정 ----------
 // open: 입 벌림(턱이 같이 내려감), pupil: 눈동자 크기(작을수록 놀람), pop: 눈알 커짐, skew: 눈썹 짝짝이(+면 왼쪽이 올라감)
-
-function initPeopleMaterials() {
+export function initPeopleMaterials() {
   PEOPLE_MAT.body = toonVC({ outline: 0.0055 });
   PEOPLE_MAT.face = toonVC({ outline: 0.0026, soft: true });
   PEOPLE_MAT.decal = toonVC({ outline: 0 });
