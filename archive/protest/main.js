@@ -1,5 +1,12 @@
 import { ProtestApp } from './src/ProtestApp.js';
 
+const preventZoom = (event) => {
+  if (!event.touches || event.touches.length > 1) event.preventDefault();
+};
+['gesturestart', 'gesturechange', 'touchmove'].forEach((type) => {
+  document.addEventListener(type, preventZoom, { passive: false });
+});
+
 const app = new ProtestApp();
 const btn = document.getElementById('snd');
 const toggle = () => {

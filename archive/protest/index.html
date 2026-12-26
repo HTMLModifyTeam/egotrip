@@ -3,8 +3,9 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <title>게임위 앞 시위</title>
+    <title>게관위 앞 시위</title>
     <link rel="stylesheet" href="style.css">
+    <link rel="icon" type="image/x-icon" href="img/favicon.ico">
     <script type="importmap">
       {"imports": {
         "three": "https://threejs.org/build/three.module.js",
@@ -26,7 +27,21 @@
         <div id="day-progress"></div>
       </div>
     </div>
-    <a href="https://aaffffffffff123-lang.github.io/arcade/" target="_blank", rel="noopener" class="support-link">혐규를 후원하세요</a>
+    <a href="https://aaffffffffff123-lang.github.io/arcade/" target="_blank" rel="noopener" class="support-link">혐규를 후원하세요</a>
+    <div id="intro" class="intro" role="dialog" aria-modal="true" aria-labelledby="intro-title">
+      <div id="intro-title" class="intro-title">프롤로그</div>
+      <p id="intro-text" class="intro-text"></p>
+      <button id="intro-next" class="intro-next" type="button">다음</button>
+      <button id="intro-skip" class="intro-skip" type="button">SKIP ▶▶</button>
+    </div>
+    <div id="menu" class="intro" hidden>
+      <h1 class="menu-logo"><img src="img/logo.png" alt="게관위 앞 시위"></h1>
+      <div class="menu-buttons">
+        <button id="menu-start" type="button">시작하기</button>
+        <a href="https://aaffffffffff123-lang.github.io/arcade/" target="_blank" rel="noopener">혐규 후원</a>
+        <a href="https://htmlmodifyteam.github.io/" target="_blank" rel="noopener">제작자</a>
+      </div>
+    </div>
     <script type="module" src="./main.js"></script>
   </body>
 </html>

@@ -12,7 +12,7 @@ import Official from './scene/Official.js';
 import AngryPerson from './scene/AngryPerson.js';
 import TrashSystem from './scene/TrashSystem.js';
 import World from './scene/World.js';
-import { fitNearPlane } from '../../../js/core/fitNearPlane.js';
+import Intro from './scene/Intro.js';
 
 export class ProtestApp {
   constructor(container = document.body) {
@@ -20,7 +20,6 @@ export class ProtestApp {
     r.shadowMap.enabled = true;
     r.autoClear = false;
     r.setPixelRatio(Math.min(devicePixelRatio, 2));
-    fitNearPlane(r);
     initStyle(r);
 
     this.effect = new OutlineEffect(r, {
@@ -46,6 +45,7 @@ export class ProtestApp {
     };
     addEventListener('resize', this.resize);
     this.resize();
+    this.intro = new Intro();
   }
 
   loop() {
@@ -71,6 +71,7 @@ export class ProtestApp {
   }
 
   frame(dt) {
+    if (this.intro.active) return; // the story waits until the prologue is over
     const t = NOW.t;
     this.view.update();
     this.world.update(dt, this.view.camera);
