@@ -301,3 +301,59 @@ button:focus-visible, .support-link:focus-visible {
   outline: 3px solid #ffd34d;
   outline-offset: 3px
 }
+
+.intro-hint {
+  font-size: 13px;
+  color: #cbd8ee
+}
+
+/* 플레이어 */
+.menu-help {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.7;
+  color: #cbd8ee
+}
+
+nav #view {
+  flex: 0 0 auto;
+  font-size: 19px;
+  padding: 10px 14px
+}
+
+.joystick {
+  display: none;
+  position: fixed;
+  left: max(18px, env(safe-area-inset-left, 0px));
+  bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, .6);
+  background: rgba(20, 30, 60, .35);
+  touch-action: none;
+  z-index: 6
+}
+
+.joystick-knob {
+  position: absolute;
+  left: 34px;
+  top: 34px;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .85);
+  pointer-events: none
+}
+
+@media (pointer: coarse) {
+  .joystick:not([hidden]) {
+    display: block
+  }
+}
+
+@media (orientation: landscape) and (max-height: 500px) and (pointer: coarse) {
+  .joystick {
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px))
+  }
+}

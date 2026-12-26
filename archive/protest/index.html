@@ -16,6 +16,7 @@
   <body>
     <nav class="controls" aria-label="시위 조작">
       <button id="snd" type="button" aria-label="소리 켜기" title="소리 켜기">🔊</button>
+      <button id="view" type="button" title="시점 전환 (V)">👁️</button>
       <button id="all" type="button">다 같이 던지기</button>
     </nav>
     <div class="day-hud">
@@ -28,6 +29,9 @@
       </div>
     </div>
     <a href="https://aaffffffffff123-lang.github.io/arcade/" target="_blank" rel="noopener" class="support-link">혐규를 후원하세요</a>
+    <div id="joystick" class="joystick" hidden>
+      <div id="joystick-knob" class="joystick-knob"></div>
+    </div>
     <div id="intro" class="intro" role="dialog" aria-modal="true" aria-labelledby="intro-title">
       <div id="intro-title" class="intro-title">프롤로그</div>
       <p id="intro-text" class="intro-text"></p>
@@ -37,6 +41,7 @@
     </div>
     <div id="menu" class="intro" hidden>
       <h1 class="menu-logo"><img src="img/logo.png" alt="게관위 앞 시위"></h1>
+      <p class="menu-help">PC: WASD 이동 · 마우스 드래그로 둘러보기<br>핸드폰: 조이스틱 이동 · 화면 밀어 둘러보기</p>
       <div class="menu-buttons">
         <button id="menu-start" type="button">시작하기</button>
         <a href="https://aaffffffffff123-lang.github.io/arcade/" target="_blank" rel="noopener">혐규 후원</a>

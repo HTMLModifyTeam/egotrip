@@ -519,6 +519,12 @@ export default class World {
   }
 
   update(dt, camera) {
+    this.updateWorld(dt, camera);
+    // the orbit view hides blocks in the way; on foot every building stays
+    if (this.firstPerson) for (const b of this.blocks) b.group.visible = true;
+  }
+
+  updateWorld(dt, camera) {
     this.updateSky(dt);
     this.blinker.color.set(this.time % 1 < .5 ? '#ffb000' : '#5a4300');
     this.news.update(dt, this.time, this.cars, camera);

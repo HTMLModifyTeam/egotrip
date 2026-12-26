@@ -13,6 +13,7 @@ import AngryPerson from './scene/AngryPerson.js';
 import TrashSystem from './scene/TrashSystem.js';
 import World from './scene/World.js';
 import Intro from './scene/Intro.js';
+import Player from './scene/Player.js';
 
 export default class ProtestApp {
   constructor() {
@@ -47,7 +48,17 @@ export default class ProtestApp {
     };
     new ResizeObserver(this.resize).observe(r.domElement);
     this.resize();
-    this.intro = new Intro(this.sound);
+    this.player = new Player(this.world.scene, this.view.camera, r.domElement);
+    const toggleView = () => this.setFirstPerson(!this.player.active);
+    this.viewButton = document.getElementById('view');
+    if (this.viewButton) this.viewButton.onclick = toggleView;
+    addEventListener('keydown', e => { if (e.code === 'KeyV' && !this.intro.active) toggleView(); });
+    this.intro = new Intro(this.sound, () => this.setFirstPerson(false));
+  }
+
+  setFirstPerson(on) {
+    this.player.setActive(on);
+    this.world.firstPerson = on;
   }
 
   loop() {
@@ -75,7 +86,8 @@ export default class ProtestApp {
   frame(dt) {
     if (this.intro.active) return; // the story waits until the prologue is over
     const t = NOW.t;
-    this.view.update();
+    if (this.player.active) this.player.update(dt, this.crowd.members);
+    else this.view.update();
     this.world.update(dt, this.view.camera);
     this.official.update(dt, t, this.view.camera, this.crowd.members);
     const target = this.official.active ? this.official.root.position : null;
