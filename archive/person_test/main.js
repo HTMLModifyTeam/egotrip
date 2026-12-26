@@ -2,21 +2,14 @@ import * as THREE from 'three';
 import { OutlineEffect } from 'three/addons/effects/OutlineEffect.js';
 import { initStyle } from '../../js/core/toonStyle.js';
 import { NOW, PEOPLE, STYLE } from '../../js/data/data.js';
-import { FACES, PEOPLE_MAT } from '../../js/data/faces.js';
+import { FACES } from '../../js/data/faces.js';
 import { Person } from '../../js/objects/person.js';
 import { clamp } from '../../js/utils/Math.js';
 import { seeded } from '../../js/utils/Random.js';
-import { toonVC } from '../../js/utils/Vertex.js';
-
-function initPeopleMaterials() {
-  PEOPLE_MAT.body = toonVC({ outline: 0.0055 });
-  PEOPLE_MAT.face = toonVC({ outline: 0.0026, soft: true });
-  PEOPLE_MAT.decal = toonVC({ outline: 0 });
-}
+import { initPeopleMaterials } from '../../main.js';
 
 const canvas = document.getElementById('scene');
 const input = document.getElementById('seed_input');
-const positionReadout = document.getElementById('person_position');
 const lookMode = document.getElementById('look_mode');
 const lookEditor = document.getElementById('look_json');
 const personOptionsEditor = document.getElementById('person_options_json');
@@ -292,8 +285,6 @@ resize();
 
 safeShow(location.hash.slice(1) || randomSeed());
 
-let lastReadout = '';
-
 function frame(dt) {
   if (!person) return;
   const t = NOW.t;
@@ -301,10 +292,6 @@ function frame(dt) {
   else person.c.look.set(0, 1.5, 5);
   person.root.updateMatrixWorld(true);
   person.update(dt, t, t * 2);
-  const p = person.root.position;
-  // Non-breaking spaces keep the gaps visible in HTML.
-  const readout = `X ${p.x.toFixed(2)}\u00a0\u00a0 Y ${p.y.toFixed(2)}\u00a0\u00a0 Z ${p.z.toFixed(2)}`;
-  if (readout !== lastReadout) positionReadout.textContent = lastReadout = readout;
 }
 
 function render() {
