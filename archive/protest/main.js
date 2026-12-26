@@ -1,4 +1,7 @@
-import { ProtestApp } from './src/ProtestApp.js';
+import ProtestApp from './src/ProtestApp.js';
+import PictureKeeper from './src/core/PictureKeeper.js';
+
+PictureKeeper.install();
 
 const preventZoom = (event) => {
   if (!event.touches || event.touches.length > 1) event.preventDefault();

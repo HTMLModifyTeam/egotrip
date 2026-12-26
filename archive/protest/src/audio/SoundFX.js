@@ -99,6 +99,48 @@ export default class SoundFX {
     if (this.ready('t', .05)) this.burst('lowpass', 300 + Math.random() * 900, .18, .6);
   }
 
+  // prologue typing: its own small context, so it works while the game sound is still off
+  typingBlocked() {
+    if (!this.typeAc) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return false;
+      const ac = this.typeAc = new AC(), length = Math.floor(ac.sampleRate * .03);
+      this.tick = ac.createBuffer(1, length, ac.sampleRate);
+      const data = this.tick.getChannelData(0);
+      for (let i = 0; i < length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / length) ** 4;
+    }
+    return this.typeAc.state !== 'running';
+  }
+
+  unlockTyping() {
+    this.typeAc?.resume();
+  }
+
+  typeKey(char) {
+    const ac = this.typeAc;
+    if (!ac || ac.state !== 'running' || char === '\n') return;
+    const t = ac.currentTime, space = char === ' ';
+    const click = ac.createBufferSource(), filter = ac.createBiquadFilter(), loud = ac.createGain();
+    click.buffer = this.tick;
+    filter.type = 'bandpass';
+    filter.frequency.value = (space ? 900 : 2200) + Math.random() * 1200; // each key sounds a little different
+    loud.gain.value = .5 + Math.random() * .3;
+    click.connect(filter).connect(loud).connect(ac.destination);
+    click.start(t);
+    const thump = ac.createOscillator(), soft = ac.createGain();
+    thump.frequency.value = (space ? 90 : 150) + Math.random() * 40;
+    soft.gain.setValueAtTime(.12, t);
+    soft.gain.exponentialRampToValueAtTime(.001, t + .04);
+    thump.connect(soft).connect(ac.destination);
+    thump.start(t);
+    thump.stop(t + .05);
+  }
+
+  stopTyping() {
+    this.typeAc?.close();
+    this.typeAc = null;
+  }
+
   start() {
     const ac = this.ac = new (window.AudioContext || window.webkitAudioContext)();
     this.out = ac.createDynamicsCompressor();

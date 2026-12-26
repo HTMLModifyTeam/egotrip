@@ -14,8 +14,8 @@ import TrashSystem from './scene/TrashSystem.js';
 import World from './scene/World.js';
 import Intro from './scene/Intro.js';
 
-export class ProtestApp {
-  constructor(container = document.body) {
+export default class ProtestApp {
+  constructor() {
     const r = this.renderer = new THREE.WebGLRenderer();
     r.shadowMap.enabled = true;
     r.autoClear = false;
@@ -27,7 +27,7 @@ export class ProtestApp {
       defaultKeepAlive: true
     });
 
-    container.prepend(r.domElement);
+    document.body.prepend(r.domElement);
     initPeopleMaterials();
     this.sound = new SoundFX();
     this.world = new World();
@@ -47,7 +47,7 @@ export class ProtestApp {
     };
     new ResizeObserver(this.resize).observe(r.domElement);
     this.resize();
-    this.intro = new Intro();
+    this.intro = new Intro(this.sound);
   }
 
   loop() {

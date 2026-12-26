@@ -3,6 +3,7 @@ import { pick, rand } from '../../../../js/utils/Random.js';
 import { label, lambert } from './helpers.js';
 import poster from './Posters.js';
 import banner from './Banners.js';
+import billboard from './Billboards.js';
 import Scenery from './Scenery.js';
 import NewsCrew from './NewsCrew.js';
 import { SkyClock } from './SkyClock.js';
@@ -66,10 +67,7 @@ export default class World {
       for (let y = 3.6; y < 7; y += 1.8) b([1.5, 1.1, .1], '#34495e', [x, y, -6.98]);
     b([2.6, 2.4, .1], '#22282f', [0, 1.2, -6.96]);
     b([5, .3, 1.6], '#55585f', [0, 2.7, -6.4]);
-    for (let x = -8; x <= 8; x += 1.6) {
-      b([1.4, .1, .1], '#e5b53a', [x, .9, -4.8]);
-      b([.1, .9, .1], '#333', [x, .45, -4.8]);
-    }
+    this.makeBarrier(this.building);
     const sign = label('게임물관리위원회', 9, 1.3, '#14315c', '#fff');
     sign.position.set(0, 8, -6.9);
     this.building.add(sign);
@@ -144,6 +142,7 @@ export default class World {
   // Every lot faces the protest and stays clear of the road (z 4 to 12).
   makeCity() {
     this.blocks = [];
+    for (const x of [-27, -16.5, 16.5, 27]) this.makeAdTower(x, 15.7);
     this.doors = [];
     this.neighborWindows = [];
     for (let x = -30; x <= 30; x += 7.5) this.makeBuilding(x, 19.5, Math.PI); // across the street
@@ -200,9 +199,9 @@ export default class World {
         p.rotation.y = side * Math.PI / 2;
         g.add(p);
       }
-    this.box(g, [1.4, .7, 1.1], '#7b8083', [rand(-1.5, 1.5), h + .65, rand(-1, 1)]);
+    this.addRoof(g, w, d, h + .3, rent);
     if (!rent) for (let n = 0; n < floors - 1; n++) if (Math.random() < .3) { // banners hang between floors
-      const sheet = banner(w * .85);
+      const sheet = banner(w * .85, g.userData.kind);
       sheet.position.set(0, 4.95 + n * 1.9, f + .2);
       g.add(sheet);
     }
@@ -274,7 +273,9 @@ export default class World {
     for (let i = 0; i < 4; i++) this.box(g, [.3, rand(.3, .7), .03], pick(['#d14a3e', '#d7942d', '#3c7962']), [-w * .39 + i * w * .11, .8, f + .06]);
     for (let i = 0; i < 8; i++) this.box(g, [w / 8, .09, .9], i % 2 ? '#f6efe0' : accent, [-w / 2 + (i + .5) * w / 8, 2.25, f + .45]).rotation.x = .25;
     if (g.userData.rent) return;
-    const sign = label(pick(['카페', '분식', '서점', '세탁소', '편의점', '문구', '치킨', 'PC방', '꽃집']), w * .6, .55, accent, '#fff6dd');
+    const shop = pick(['카페', '분식', '서점', '세탁소', '편의점', '문구', '치킨', 'PC방', '꽃집']);
+    g.userData.kind = ['카페', '분식', '치킨'].includes(shop) ? 'food' : 'store';
+    const sign = label(shop, w * .6, .55, accent, '#fff6dd');
     sign.position.set(0, 2.8, f + .08);
     g.add(sign);
   }
@@ -341,6 +342,73 @@ export default class World {
     for (let px = -w / 2; px <= w / 2; px += .4)
       if (Math.abs(px + w * .22) > .8) this.box(g, [.1, .6, .06], '#f4efe2', [px, .3, f + .8]);
     this.place(g, x, z, turn);
+  }
+
+  // rooftop: any mix of railing, stair door, cooling fans and a billboard
+  addRoof(g, w, d, y, rent) {
+    this.fanShape ||= new THREE.CylinderGeometry(.34, .34, .06, 16);
+    if (Math.random() < .65) {
+      for (const h of [.35, .65]) {
+        for (const z of [-d / 2, d / 2]) this.box(g, [w, .05, .05], '#4b5056', [0, y + h, z]);
+        for (const x of [-w / 2, w / 2]) this.box(g, [.05, .05, d], '#4b5056', [x, y + h, 0]);
+      }
+      for (let i = 0; i <= 4; i++) for (const z of [-d / 2, d / 2]) this.box(g, [.07, .7, .07], '#4b5056', [-w / 2 + i * w / 4, y + .35, z]);
+    }
+    if (Math.random() < .55) { // stair hut with a door
+      const x = pick([-1, 1]) * (w / 2 - 1), z = -d / 2 + 1;
+      this.box(g, [1.5, 1.7, 1.4], '#b8b2a8', [x, y + .85, z]);
+      this.box(g, [1.65, .12, 1.55], '#55585f', [x, y + 1.76, z]);
+      this.box(g, [.7, 1.3, .06], '#3d5a73', [x, y + .65, z + .72]);
+      this.box(g, [.07, .1, .08], '#e8d28a', [x + .22, y + .65, z + .77]);
+    }
+    if (Math.random() < .6) for (let i = 0, n = 1 + Math.floor(rand(0, 3)); i < n; i++) { // cooling fans
+      const x = -1.5 + i * 1.3, z = rand(-.3, .5);
+      this.box(g, [1, .55, 1], '#9aa0a4', [x, y + .28, z]);
+      const rim = new THREE.Mesh(this.fanShape, mat('#30353a'));
+      rim.position.set(x, y + .58, z); g.add(rim);
+      for (const turn of [0, Math.PI / 2]) this.box(g, [.6, .03, .1], '#c6cbd0', [x, y + .63, z]).rotation.y = turn + .5;
+    }
+    if (Math.random() < .4) {
+      const width = w * .9, z = d / 2 - .35, mid = y + .75 + width / 4;
+      for (const x of [-width * .35, width * .35]) this.box(g, [.14, .8, .14], '#3a3f45', [x, y + .4, z]);
+      this.box(g, [width + .2, width / 2 + .2, .12], '#2c3036', [0, mid, z]);
+      const face = billboard(width, rent); face.position.set(0, mid, z + .08); g.add(face);
+    }
+  }
+
+  // tall two-sided billboard on a pole across the street
+  makeAdTower(x, z) {
+    this.box(this.scene, [.3, 5, .3], '#4b5056', [x, 2.5, z]);
+    this.box(this.scene, [4.4, 2.3, .16], '#2c3036', [x, 6, z]);
+    for (const side of [-1, 1]) {
+      const face = billboard(4.2);
+      face.position.set(x, 6, z + side * .09);
+      face.rotation.y = side < 0 ? Math.PI : 0;
+      this.scene.add(face);
+    }
+  }
+
+  // police barricades: striped boards on A-frame feet, blinking lamps, cones and a warning sign
+  makeBarrier(g) {
+    this.blinker = new THREE.MeshBasicMaterial({ color: '#ffb000' });
+    const cone = new THREE.ConeGeometry(.17, .5, 12), orange = mat('#ef5b25');
+    for (let i = 0; i < 10; i++) {
+      const x = -7.2 + i * 1.6, z = -4.8;
+      for (const side of [-.62, .62]) {
+        this.box(g, [.09, 1, .09], '#3a3f45', [x + side, .5, z]);
+        this.box(g, [.14, .07, .65], '#3a3f45', [x + side, .04, z]);
+      }
+      for (let n = 0; n < 6; n++) this.box(g, [.235, .28, .09], n % 2 ? '#f4f4f0' : '#d8231c', [x - .59 + n * .235, .9, z + .03]);
+      this.box(g, [1.35, .08, .07], '#f2c14e', [x, .45, z]);
+      if (i % 2) this.box(g, [.14, .14, .14], '#000', [x, 1.13, z]).material = this.blinker;
+      if (i === 2 || i === 7) {
+        const warn = label('접근 금지', 1.1, .34, '#ffd34d', '#221a2b'); warn.position.set(x, .62, z + .12); g.add(warn);
+      }
+    }
+    for (const x of [-8.3, -4, 4, 8.3]) {
+      const c = new THREE.Mesh(cone, orange); c.position.set(x, .25, -4.3); c.castShadow = true; g.add(c);
+      this.box(g, [.42, .05, .42], '#2c3036', [x, .025, -4.3]);
+    }
   }
 
   makeTree(x, z) {
@@ -452,6 +520,7 @@ export default class World {
 
   update(dt, camera) {
     this.updateSky(dt);
+    this.blinker.color.set(this.time % 1 < .5 ? '#ffb000' : '#5a4300');
     this.news.update(dt, this.time, this.cars, camera);
     this.scenery.update(dt, this.scene.background);
     this.clock.season = this.scenery.season;

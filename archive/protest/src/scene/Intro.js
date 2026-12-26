@@ -5,7 +5,7 @@ const PAGES = [
 
 /** Full-screen prologue: types each page, then waits for "다음". SKIP (or Esc) jumps to the title screen; "시작하기" there starts the scene. */
 export default class Intro {
-  constructor(onDone = () => {}) {
+  constructor(sound, onDone = () => {}) {
     this.onDone = onDone;
     this.root = document.getElementById('intro');
     this.text = document.getElementById('intro-text');
@@ -18,6 +18,18 @@ export default class Intro {
     document.getElementById('menu-start').onclick = () => this.finish();
     this.onKey = e => e.key === 'Escape' && this.showMenu();
     addEventListener('keydown', this.onKey);
+    this.sound = sound;
+    this.hint = document.getElementById('intro-hint');
+    this.hint.hidden = !sound.typingBlocked();
+    this.onGesture = e => {
+      const wasBlocked = sound.typingBlocked();
+      sound.unlockTyping();
+      this.hint.hidden = true;
+      // a tap on the background replays the page so it is heard from the start
+      if (wasBlocked && !e.target?.closest?.('button')) this.show(this.page);
+    };
+    this.root.addEventListener('pointerdown', this.onGesture);
+    addEventListener('keydown', this.onGesture);
     this.show(0);
   }
 
@@ -29,6 +41,7 @@ export default class Intro {
     this.text.textContent = '';
     this.timer = setInterval(() => {
       this.text.textContent = PAGES[page].slice(0, ++this.count);
+      this.sound.typeKey(PAGES[page][this.count - 1]);
       if (this.count >= PAGES[page].length) this.complete();
     }, 55);
   }
@@ -50,6 +63,8 @@ export default class Intro {
   showMenu() {
     clearInterval(this.timer);
     removeEventListener('keydown', this.onKey);
+    removeEventListener('keydown', this.onGesture);
+    this.sound.stopTyping();
     this.root.remove();
     this.menu.hidden = false;
     document.getElementById('menu-start').focus();
