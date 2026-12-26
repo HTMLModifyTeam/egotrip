@@ -52,8 +52,10 @@ export default class ProtestApp {
     const toggleView = () => this.setFirstPerson(!this.player.active);
     this.viewButton = document.getElementById('view');
     if (this.viewButton) this.viewButton.onclick = toggleView;
-    addEventListener('keydown', e => { if (e.code === 'KeyV' && !this.intro.active) toggleView(); });
-    this.intro = new Intro(this.sound, () => this.setFirstPerson(false));
+    addEventListener('keydown', e => {
+      if (e.code === 'KeyV' && !this.intro.active) toggleView();
+    });
+    this.intro = new Intro(this.sound);
   }
 
   setFirstPerson(on) {
