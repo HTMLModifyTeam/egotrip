@@ -19,7 +19,6 @@ export class ProtestApp {
     const r = this.renderer = new THREE.WebGLRenderer();
     r.shadowMap.enabled = true;
     r.autoClear = false;
-    r.setPixelRatio(Math.min(devicePixelRatio, 2));
     initStyle(r);
 
     this.effect = new OutlineEffect(r, {
@@ -40,10 +39,13 @@ export class ProtestApp {
     this.boos = new BooBubbles(this.world.scene, this.crowd, this.sound);
     this.view = new CameraRig(r.domElement);
     this.resize = () => {
-      r.setSize(innerWidth, innerHeight);
-      this.view.resize(innerWidth, innerHeight);
+      const { clientWidth: width, clientHeight: height } = r.domElement;
+      if (!width || !height) return;
+      r.setPixelRatio(Math.min(devicePixelRatio, 2));
+      r.setSize(width, height, false);
+      this.view.resize(width, height);
     };
-    addEventListener('resize', this.resize);
+    new ResizeObserver(this.resize).observe(r.domElement);
     this.resize();
     this.intro = new Intro();
   }
