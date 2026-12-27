@@ -8,12 +8,12 @@ import Soloist from './js/audio/soloist.js';
 import SusVoice from './js/audio/susvoice.js';
 import { anchor, bar } from './js/build/Objects.js';
 import VenueBuilder from './js/build/Venue.js';
-import { fitNearPlane } from '/libs/fitNearPlane.js';
+import { initPeopleMaterials } from './js/core/Materials.js';
 import PerfMonitor from './js/core/PerfMonitor.js';
 import { initStyle } from './js/core/toonStyle.js';
 import { AUTO, AUTO_LOOK } from './js/data/auto.js';
 import { BONE, NOW, PEOPLE, STYLE } from './js/data/data.js';
-import { FACE_DEF, FACES, PEOPLE_MAT, SHOCK_FACES } from './js/data/faces.js';
+import { FACE_DEF, FACES, SHOCK_FACES } from './js/data/faces.js';
 import { PC, QUAL } from "./js/data/harmony.js";
 import { LAYOUT } from './js/data/LAYOUT.js';
 import TUNES from './js/data/tunes.js';
@@ -36,6 +36,7 @@ import { pick, rand, randi, seeded, shuffle } from './js/utils/Random.js';
 import { chordAt, dynCut, dynGain, levelFor } from './js/utils/Sound.js';
 import { M4, V3 } from './js/utils/Vector.js';
 import { applyVertexColor, mergeVC, mergeVertexColors, toonVC } from './js/utils/Vertex.js';
+import { fitNearPlane } from '/libs/fitNearPlane.js';
 
 // ===================== 장면 · 시작 · 루프 =====================
 const SC = {
@@ -2850,14 +2851,6 @@ function handQuat(fingerDir, palmDir, side) {
   X.sub(Y.clone().multiplyScalar(X.dot(Y))).normalize();
   const Z = new THREE.Vector3().crossVectors(X, Y);
   return new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X, Y, Z));
-}
-
-// ---------- 표정 ----------
-// open: 입 벌림(턱이 같이 내려감), pupil: 눈동자 크기(작을수록 놀람), pop: 눈알 커짐, skew: 눈썹 짝짝이(+면 왼쪽이 올라감)
-export function initPeopleMaterials() {
-  PEOPLE_MAT.body = toonVC({ outline: 0.0055 });
-  PEOPLE_MAT.face = toonVC({ outline: 0.0026, soft: true });
-  PEOPLE_MAT.decal = toonVC({ outline: 0 });
 }
 
 // 무작위 손님 외모 (시드 고정)

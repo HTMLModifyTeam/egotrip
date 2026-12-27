@@ -6,7 +6,7 @@ import { FACES } from '../../js/data/faces.js';
 import { Person } from '../../js/objects/person.js';
 import { clamp } from '../../js/utils/Math.js';
 import { seeded } from '../../js/utils/Random.js';
-import { initPeopleMaterials } from '../../main.js';
+import { initPeopleMaterials } from '../../js/core/Materials.js';
 
 const canvas = document.getElementById('scene');
 const input = document.getElementById('seed_input');
@@ -18,6 +18,7 @@ const expressionSelect = document.getElementById('face_expression');
 const lookAtCamera = document.getElementById('look_at_camera');
 const lookPanel = document.getElementById('look_panel');
 const optionsPanel = document.getElementById('options_panel');
+
 let currentLookData = null;
 const renderer = new THREE.WebGLRenderer({ canvas });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
