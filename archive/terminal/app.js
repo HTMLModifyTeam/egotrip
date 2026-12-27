@@ -91,28 +91,39 @@ const dosColors = [
   "#000000", "#0000AA", "#00AA00", "#00AAAA", "#AA0000", "#AA00AA", "#AA5500", "#AAAAAA",
   "#555555", "#5555FF", "#55FF55", "#55FFFF", "#FF5555", "#FF55FF", "#FFFF55", "#FFFFFF",
 ];
+const blocks = "████▓▓▒▒░░";
+const entryCells = blocks.length + 4; // label, space, blocks, gap
 function paletteColumns(width, scale) {
   const advance = (glyphFor("0")?.xadvance || 8) * scale;
-  return Math.max(1, Math.min(8, Math.floor(width / (advance * 5))));
+  return Math.max(1, Math.min(2, Math.floor(width / (advance * entryCells))));
+}
+// Block symbols are painted by hand, so the bitmap font doesn't need to include them.
+function drawBlock(symbol, x, y, width, height) {
+  if (symbol === "█") return ctx.fillRect(x, y, width + 0.5, height);
+  const dot = Math.max(1, Math.round(width / 6));
+  for (let row = 0; row * dot < height; row++) {
+    for (let col = 0; col * dot < width; col++) {
+      const sparse = row % 2 === 0 && col % 2 === 0;
+      const on = symbol === "░" ? sparse : symbol === "▒" ? (row + col) % 2 === 0 : !sparse;
+      if (on) ctx.fillRect(x + col * dot, y + row * dot, Math.min(dot, width - col * dot), Math.min(dot, height - row * dot));
+    }
+  }
 }
 function drawPalette(y, width, scale, rowHeight) {
   const advance = (glyphFor("0")?.xadvance || 8) * scale;
   const columns = paletteColumns(width, scale);
-  const cellWidth = advance * 5;
-  const chipWidth = advance * 4;
-  const chipHeight = fontData.lineHeight * scale * 0.78;
-  for (let i = 0; i < dosColors.length; i++) {
-    const col = i % columns;
-    const row = Math.floor(i / columns);
-    const x = col * cellWidth;
-    const top = y + row * rowHeight + fontData.lineHeight * scale * 0.07;
-    ctx.fillStyle = dosColors[i];
-    ctx.fillRect(x, top, chipWidth, chipHeight);
-    ctx.strokeStyle = i === 0 ? "#AAAAAA" : dosColors[i];
-    ctx.lineWidth = 1;
-    ctx.strokeRect(x + 0.5, top + 0.5, chipWidth - 1, chipHeight - 1);
-    drawString(i.toString(16).toUpperCase().padStart(2, "0"), x + advance, y + row * rowHeight, width, scale, rowHeight);
-  }
+  const height = fontData.lineHeight * scale;
+  dosColors.forEach((color, i) => {
+    const x = (i % columns) * advance * entryCells;
+    const top = y + Math.floor(i / columns) * rowHeight;
+    drawString(i.toString(16).toUpperCase().padStart(2, "0"), x, top, width, scale, rowHeight);
+    ctx.fillStyle = color;
+    [...blocks].forEach((symbol, cell) => drawBlock(symbol, x + (cell + 3) * advance, top, advance, height));
+    if (i === 0) {
+      ctx.strokeStyle = "#555555";
+      ctx.strokeRect(x + 3 * advance, top, blocks.length * advance, height);
+    }
+  });
   return Math.ceil(dosColors.length / columns);
 }
 function drawString(text, x, y, maxWidth, scale, rowHeight, paint = true) {
@@ -225,7 +236,24 @@ input.addEventListener("keydown", event => {
 document.addEventListener("keydown", event => {
   if (!event.ctrlKey && !event.metaKey && !event.altKey && event.key.length === 1) input.focus();
 });
-screen.addEventListener("click", () => input.focus());
+// Tapping the terminal opens the phone keyboard, including after it was dismissed.
+document.querySelector(".terminal").addEventListener("click", () => {
+  input.blur();
+  input.focus({ preventScroll: true });
+  scrollToPrompt();
+});
+// Shrink the terminal to the area above the on-screen keyboard.
+function fitToViewport() {
+  const view = window.visualViewport;
+  if (!view || view.scale > 1.01) return; // leave pinch-zoom alone
+  document.documentElement.style.setProperty("--view-height", view.height + "px");
+  document.documentElement.style.setProperty("--view-top", view.offsetTop + "px");
+  draw();
+  scrollToPrompt();
+}
+window.visualViewport?.addEventListener("resize", fitToViewport);
+window.visualViewport?.addEventListener("scroll", fitToViewport);
+fitToViewport();
 window.addEventListener("resize", scheduleDraw);
 new ResizeObserver(scheduleDraw).observe(screen);
 async function start() {
