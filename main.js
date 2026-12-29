@@ -2718,7 +2718,7 @@ function makeDrumKit() {
     inner.add(mesh(mergeVC([applyVertexColor(cyl("y", 0.012, 0.024, 0, 0.038, 0, 10), '#ffffff'), applyVertexColor(cyl("y", 0.007, 0.02, 0, 0.062, 0, 8), '#ffffff'), applyVertexColor(new THREE.SphereGeometry(0.011, 10, 8).translate(0, 0.078, 0), '#ffffff')]), chrome));
     inner.add(mesh(mergeVC([applyVertexColor(cyl("y", 0.02, 0.012, 0, 0.03, 0, 12), '#ffffff'), applyVertexColor(cyl("y", 0.02, 0.012, 0, -0.014, 0, 12), '#ffffff')]), feltMat));
     // 스탠드: 삼발이 + 기둥 (+ 붐 암)
-    const [bx, bz] = standBase, top = boom ? boom : [pos.x, pos.y - 0.02, pos.z];
+    const [bx, bz] = standBase;
     const h = boom ? boom[1] : pos.y - 0.02;
     Ch.push(cyl("y", 0.013, h * 0.45, bx, h * 0.225, bz, 10));
     Ch.push(cyl("y", 0.01, h * 0.58, bx, h * 0.71, bz, 10));
@@ -3854,12 +3854,6 @@ function startSet(o = {}) {
   if (MUS.timer) clearInterval(MUS.timer);
   MUS.timer = setInterval(schedTick, 25);
   schedTick();
-}
-
-function stopSet() {
-  MUS.running = false;
-  if (MUS.timer) clearInterval(MUS.timer);
-  MUS.timer = null;
 }
 
 function startSong(S, t0, first) {
@@ -8229,8 +8223,7 @@ function crowdUpdate(dt, t, beat) {
 }
 
 function chooseAct(m, f, burst, watching, t) {
-  const p = m.p,
-    standing = p.s.stand > 0.7;
+  const p = m.p;
   m.nextAct = t + rand(0.4, 1.4);
   // 공연 전: 다들 자기들끼리 떠들고 마심
   if (CROWD.pre && !CROWD.preHeard) {
@@ -9653,8 +9646,7 @@ function bartenderDrop(delay = 0) {
 
 function runBartenderDrop(m, t, dt, beat) {
   const p = m.p,
-    age = t - m.act.t0,
-    F = frameOf(p);
+    age = t - m.act.t0;
   p.c.look.copy(CROWD.me);
   crowdStill(p, 0.05);
   m.props.cloth.visible = false;
