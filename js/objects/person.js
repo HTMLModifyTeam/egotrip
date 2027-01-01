@@ -51,11 +51,13 @@ function poseLid(bone, angle, roll, scale) {
   bone.matrixWorldNeedsUpdate = true;
 }
 
+const HAIRLINE_ANGLE = 0.96;
+
 const BROW_ANCHOR = Object.freeze({ x: 0.36, y: 0.36 });
 
 const BROW_SHAPE = Object.freeze([
-  [0.17, 0.35],
-  [0.28, 0.392],
+  [0.17, 0.372],
+  [0.28, 0.402],
   [0.43, 0.41],
   [0.56, 0.366]
 ]);
@@ -66,7 +68,7 @@ function browGeometry(center, sx, R, radius, segments, sides) {
     center.y + y * R,
     center.z + headSurfaceZ(x * R, y * R, R) + radius * 0.5
   )));
-  const taper = u => lerp(1.25, 0.55, u);
+  const taper = u => lerp(1.15, 0.55, u);
   const tube = new THREE.TubeGeometry(curve, segments, radius, sides, false);
   const p = tube.attributes.position, v = new THREE.Vector3();
   for (let i = 0; i <= segments; i++) {
@@ -91,6 +93,20 @@ function capBetween(a, b, rad, seg = 12) {
   if (len > 1e-6) q.setFromUnitVectors(new THREE.Vector3(0, 1, 0), d.divideScalar(len));
   const mid = a.clone().add(b).multiplyScalar(0.5);
   return { g, m: new THREE.Matrix4().compose(mid, q, new THREE.Vector3(1, 1, 1)) };
+}
+
+function limbGeometry(a, b, ra, rb, segments, capSegments) {
+  const dir = new THREE.Vector3().subVectors(b, a), len = dir.length();
+  const points = [];
+  for (const [radius, y, from] of [[ra, 0, -Math.PI / 2], [rb, len, 0]]) {
+    for (let i = 0; i <= capSegments; i++) {
+      const angle = from + (i / capSegments) * (Math.PI / 2);
+      points.push(new THREE.Vector2(Math.max(1e-4, Math.cos(angle) * radius), y + Math.sin(angle) * radius));
+    }
+  }
+  const g = new THREE.LatheGeometry(points, segments);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize()));
+  return g.translate(a.x, a.y, a.z);
 }
 
 function bendZ(g, k) {
@@ -321,6 +337,7 @@ export class Person {
       const c = capBetween(a, b, rad, segments);
       rig.add(c.g, color, bone, c.m, group);
     };
+    const limb = (a, b, ra, rb, color, bone) => rig.add(limbGeometry(a, b, ra, rb, seg, detail.capSeg), color, bone);
     const skin = L.skin || '#f6c9a2',
       top = L.top || '#2f5bd8',
       pants = L.pants || '#22244a',
@@ -402,24 +419,39 @@ export class Person {
       vs.setIndex(idx);
       vs.computeVertexNormals();
       rig.add(vs, L.shirt || '#fff4de', torsoW, null, 2);
+      for (const sx of [1, -1]) {
+        const lp = [], li = [];
+        for (let k = 0; k <= N; k++) {
+          const u = k / N, y = lerp(vBot, vTop, u), inner = lerp(0.004, 0.07 * w, u);
+          const outer = inner + w * (0.006 + 0.036 * Math.sin(u * Math.PI * 0.75));
+          for (const x of [inner, outer]) lp.push(sx * x, y, vz(y, x) + 0.004);
+        }
+        for (let k = 0; k < N; k++) {
+          const a = k * 2, quad = [[a, a + 1, a + 3], [a, a + 3, a + 2]];
+          for (const [i, j, m] of quad) li.push(i, sx > 0 ? j : m, sx > 0 ? m : j);
+        }
+        const lg = new THREE.BufferGeometry();
+        lg.setAttribute('position', new THREE.Float32BufferAttribute(lp, 3));
+        lg.setIndex(li);
+        lg.computeVertexNormals();
+        rig.add(lg, L.lapel || shadeHex(L.jacket || top, 0.85), torsoW, null, 2);
+      }
       if (L.tie) {
         const tg = new THREE.BufferGeometry(),
           tp = [],
           ti = [];
         const knotY = vTop - 0.025 * h, tipY = vBot - 0.1 * h;
-        const pts = [
-          [0, vTop - 0.005],
-          [0.016, knotY],
-          [0.012, knotY - 0.02],
-          [0.03, tipY + 0.04],
-          [0, tipY],
-          [-0.03, tipY + 0.04],
-          [-0.012, knotY - 0.02],
-          [-0.016, knotY]
-        ];
-        for (const [x, y] of pts) tp.push(x * w, y, vz(y, x) + 0.004);
-        tp.push(0, (knotY + tipY) / 2, vz((knotY + tipY) / 2, 0) + 0.006);
-        for (let k = 0; k < pts.length; k++) ti.push(pts.length, k, (k + 1) % pts.length);
+        const outline = [[tipY, 0], [tipY + 0.04, 0.03], [knotY - 0.02, 0.012], [knotY, 0.016], [vTop - 0.005, 0.006]];
+        const rows = outline.slice(1).flatMap(([y1, x1], i) => {
+          const [y0, x0] = outline[i];
+          return [0, 0.25, 0.5, 0.75].map(t => [lerp(y0, y1, t), lerp(x0, x1, t)]);
+        }).concat([outline[outline.length - 1]]);
+        for (const [y, half] of rows)
+          for (const x of [-half * w, 0, half * w]) tp.push(x, y, vz(y, x) + 0.007);
+        for (let k = 0; k < rows.length - 1; k++) {
+          const i = k * 3;
+          ti.push(i, i + 1, i + 4, i, i + 4, i + 3, i + 1, i + 2, i + 5, i + 1, i + 5, i + 4);
+        }
         tg.setAttribute('position', new THREE.Float32BufferAttribute(tp, 3));
         tg.setIndex(ti);
         tg.computeVertexNormals();
@@ -435,9 +467,6 @@ export class Person {
       rig.add(c.g, skin, p => p.y < nkY + 0.03 ? [[Bn.neck, 1]] : [[Bn.neck, 0.6], [Bn.head, 0.4]], c.m);
     }
     if (style === 'shirt' || style === 'jacket' || style === 'blazer' || style === 'polo') rig.add(G.tor(1, 0.25, sseg, 6).rotateX(Math.PI / 2), L.shirt || (style === 'polo' ? top : '#fff4de'), Bn.chest, M4([0, nkY - 0.015 * h, 0.005], [0.12, 0, 0], [0.065 * w, 0.06 * w, 0.05]));
-    if (style === 'jacket' || style === 'blazer') {
-      for (const sx of [1, -1]) rig.add(G.sph(10, 6), L.lapel || shadeHex(L.jacket || top, 0.85), Bn.chest, M4([sx * 0.05 * w, chY + 0.07 * h, 0.12 * w], [0.15, 0, sx * 0.35], [0.03 * w, 0.11 * h, 0.012]));
-    }
     if (style === 'hoodie') rig.add(G.tor(1, 0.35, sseg, 8).rotateX(Math.PI / 2), shadeHex(top, 0.9), Bn.chest, M4([0, nkY - 0.02 * h, -0.02], [0.3, 0, 0], [0.09 * w, 0.08 * w, 0.06]));
     const longSleeve = style === 'jacket' || style === 'blazer' || style === 'sweater' || style === 'hoodie' || style === 'shirt';
     for (const s of PERSON_SIDES) {
@@ -448,22 +477,17 @@ export class Person {
       const sh = this.restW[iu],
         el = this.restW[iff],
         wr = this.restW[ih];
-      const shT = V3(sh.x, sh.y + 0.03 * h, sh.z),
-        elB = V3(el.x, el.y - 0.015 * h, el.z),
-        elT = V3(el.x, el.y + 0.01 * h, el.z);
       const sleeveKind = longSleeve ? (style === 'shirt' ? 'rolled' : 'long') : (style === 'tank' || style === 'dress' || style === 'none') ? 'none' : 'short';
-      const armR = 0.054 * w, foreR = 0.046 * w;
+      const shoulderR = 0.058 * w, elbowR = 0.044 * w, wristR = 0.033 * w;
       const coveredUpper = sleeveKind === 'long' || sleeveKind === 'rolled';
-      capsule(shT, elB, coveredUpper ? armR + 0.004 : armR, coveredUpper ? sleeve : skin, iu);
-      if (sleeveKind === 'short') capsule(shT, shT.clone().lerp(elB, 0.5), armR + 0.012, sleeve, iu);
+      const upperPad = coveredUpper ? 0.005 : 0;
+      limb(sh, el, shoulderR + upperPad, elbowR + upperPad, coveredUpper ? sleeve : skin, iu);
+      if (sleeveKind === 'short') limb(sh, sh.clone().lerp(el, 0.5), shoulderR + 0.006, (shoulderR + elbowR) / 2 + 0.008, sleeve, iu);
       const coveredFore = sleeveKind === 'long';
-      capsule(elT, wr, coveredFore ? foreR + 0.004 : foreR, coveredFore ? sleeve : skin, iff);
-      if (sleeveKind === 'rolled') capsule(elT, elT.clone().lerp(wr, 0.32), foreR + 0.013, sleeve, iff);
-      if (sleeveKind === 'long') rig.add(G.tor(1, 0.3, seg, 6).rotateX(Math.PI / 2), L.cuff || shadeHex(sleeve, 0.85), iff, M4([wr.x, wr.y + 0.02 * h, wr.z], 0, [foreR + 0.004, foreR + 0.004, 0.03]));
-      {
-        const er = (coveredUpper ? armR + 0.003 : (armR + foreR) / 2) * 0.97;
-        rig.add(G.sph(seg, 8), coveredUpper ? sleeve : skin, iff, M4([el.x, el.y - 0.004 * h, el.z], 0, [er, er, er]));
-      }
+      const forePad = coveredFore ? 0.005 : 0;
+      limb(el, wr, elbowR + forePad, wristR + forePad, coveredFore ? sleeve : skin, iff);
+      if (sleeveKind === 'rolled') limb(el, el.clone().lerp(wr, 0.25), elbowR + 0.009, elbowR + 0.006, sleeve, iff);
+      if (sleeveKind === 'long') rig.add(G.tor(1, 0.3, seg, 6).rotateX(Math.PI / 2), L.cuff || shadeHex(sleeve, 0.85), iff, M4([wr.x, wr.y + 0.02 * h, wr.z], 0, [wristR + 0.008, wristR + 0.008, 0.03]));
       const hy = wr.y;
       rig.add(G.sph(seg, 10), skin, ih, M4([wr.x, hy - 0.04 * h, wr.z + 0.004], 0, [0.027 * w, 0.048 * h, 0.046 * h]));
       const fg = this.restW[Bn['fing' + s]], ix = this.restW[Bn['index' + s]], th = this.restW[Bn['thumb' + s]];
@@ -475,9 +499,9 @@ export class Person {
       const it = Bn['thigh' + s], is = Bn['shin' + s], ifo = Bn['foot' + s];
       const hp = this.restW[it], kn = this.restW[is], an = this.restW[ifo];
       const legC = isDress ? skin : pants;
-      capsule(V3(hp.x, hp.y + 0.03 * h, hp.z), V3(kn.x, kn.y - 0.035 * h, kn.z), 0.09 * w, legC, it);
-      capsule(V3(kn.x, kn.y + 0.02 * h, kn.z), V3(an.x, an.y + 0.02, an.z), 0.07 * w, isDress ? (L.tights || skin) : pants, is);
-      if (!isDress) rig.add(G.tor(1, 0.35, seg, 6).rotateX(Math.PI / 2), shadeHex(pants, 0.82), is, M4([an.x, an.y + 0.07 * h, an.z], 0, [0.062 * w, 0.062 * w, 0.04]));
+      limb(hp, kn, 0.088 * w, 0.062 * w, legC, it);
+      limb(kn, an, 0.062 * w, 0.044 * w, isDress ? (L.tights || skin) : pants, is);
+      if (!isDress) rig.add(G.tor(1, 0.35, seg, 6).rotateX(Math.PI / 2), shadeHex(pants, 0.82), is, M4([an.x, an.y + 0.02 * h, an.z], 0, [0.048 * w, 0.048 * w, 0.04]));
       rig.add(G.sph(seg, 10), shoes, ifo, M4([an.x, an.y - 0.045 * h, an.z + 0.055 * h], 0, [0.058 * w, 0.045 * h, 0.13 * h]), 0, (p) => p.y < an.y - 0.075 * h ? new THREE.Color(L.sole || '#f4ead8') : null);
     }
     const hb = Bn.head,
@@ -549,8 +573,12 @@ export class Person {
     if (L.goatee) rig.add(G.sph(12, 8), L.beardColor || hair, Bn.jaw, M4([hc.x, hc.y - R * 0.82, hc.z + R * 0.66], 0, [R * 0.17, R * 0.2, R * 0.14]));
     if (L.glasses && !L.movableGlasses) {
       for (const sx of [1, -1]) {
-        rig.add(G.tor(1, 0.11, 18, 6), L.glasses, hb, M4([hw.x + sx * E.x, hw.y + E.y - E.r * 0.05, hw.z + E.z + E.r * 0.62], 0, [E.r * 1.4, E.r * 1.3, E.r]), 1);
-        rig.add(G.cap(R * 0.9, R * 0.03, 6), L.glasses, hb, M4([hw.x + sx * R * 0.86, hw.y + E.y, hw.z + E.z - R * 0.35], [Math.PI / 2, 0, 0]), 1);
+        rig.add(G.tor(1, 0.11, 18, 6), L.glasses, hb, M4([hw.x + sx * E.x, hw.y + E.y - E.r * 0.05, hw.z + E.z + E.r * 0.62], 0, [E.r * 1.4, E.r * 1.15, E.r]), 1);
+        const y = hw.y + E.y;
+        const hinge = V3(hw.x + sx * (E.x + E.r * 1.4), y, hw.z + E.z + E.r * 0.62);
+        const temple = V3(hw.x + sx * R * 1.01, y, hw.z + E.z - R * 0.25);
+        const ear = V3(hw.x + sx * R * 1.04, y - R * 0.08, hc.z - R * 0.08);
+        for (const [from, to] of [[hinge, temple], [temple, ear]]) rig.add(limbGeometry(from, to, R * 0.03, R * 0.03, 6, 2), L.glasses, hb, null, 1);
       }
       rig.add(G.cap(R * 0.22, R * 0.03, 6), L.glasses, hb, M4([hw.x, hw.y + E.y + E.r * 0.15, hw.z + E.z + E.r * 0.7], [0, 0, Math.PI / 2]), 1);
     }
@@ -585,7 +613,8 @@ export class Person {
     const L = this.look, st = L.hair || 'short', Bn = BONE;
     const cap = (k = 1.08, tilt = -0.5, theta = 0.56) => {
       const g = new THREE.SphereGeometry(1, sseg, 10, 0, Math.PI * 2, 0, Math.PI * theta);
-      rig.add(g, hair, hb, M4([hc.x, hc.y + R * 0.02, hc.z - R * 0.02], [tilt, 0, 0], [R * k, R * k * 1.02, R * k]));
+      const hairlineTilt = Math.min(tilt, HAIRLINE_ANGLE - Math.PI * theta);
+      rig.add(g, hair, hb, M4([hc.x, hc.y + R * 0.02, hc.z - R * 0.02], [hairlineTilt, 0, 0], [R * k, R * k * 1.02, R * k]));
     };
     switch (st) {
       case 'bald': {
