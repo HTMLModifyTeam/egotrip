@@ -468,7 +468,25 @@ export class Person {
     if (!isDress) {
       rig.add(latheY([[0.001, hipY - 0.13 * h], [0.15 * w, hipY - 0.115 * h], [0.168 * w, hipY - 0.05 * h], [0.162 * w, hipY + 0.012 * h], [0.001, hipY + 0.014 * h]], sseg).scale(1, 1, 0.78), pants, Bn.hips);
       rig.add(G.tor(1, 0.06, sseg, 6).rotateX(Math.PI / 2), L.belt || '#2a1e1a', Bn.hips, M4([0, hipY + 0.005 * h, 0], 0, [0.163 * w, 0.18, 0.163 * w * 0.78]));
-    } else rig.add(latheY([[0.001, hipY - 0.04 * h], [0.17 * w, hipY - 0.03 * h], [0.24 * w, hipY - 0.3 * h], [0.27 * w, hipY - 0.42 * h], [0.001, hipY - 0.425 * h]], sseg).scale(1, 1, 0.85), L.dress || top, Bn.hips);
+    } else {
+      const waistY = hipY + 0.03 * h, hemY = hipY - 0.42 * h, rings = 12;
+      const ring = i => {
+        const u = i / rings;
+        return [lerp(0.17, 0.235, u) * w + Math.sin(u * Math.PI) * 0.014 * w + belly * 0.035 * (1 - u), lerp(waistY, hemY, u)];
+      };
+      const outline = Array.from({ length: rings + 1 }, (_, i) => ring(i));
+      const lining = outline.map(([r, y]) => [r - 0.006 * w, y]);
+      const skirt = latheY([...lining, ...outline.reverse(), [0.001, waistY + 0.004 * h]], sseg);
+      const skirtPos = skirt.attributes.position;
+      for (let i = 0; i < skirtPos.count; i++) skirtPos.setZ(i, skirtPos.getZ(i) * lerp(0.73, 0.85, smoothstep(0, 0.14 * h, waistY - skirtPos.getY(i))));
+      skirt.computeVertexNormals();
+      const skirtW = p => {
+        const follow = smoothstep(0.02 * h, 0.2 * h, hipY - p.y);
+        const left = smoothstep(-0.09 * w, 0.09 * w, p.x);
+        return [[Bn.hips, 1 - follow], [Bn.thighL, follow * left], [Bn.thighR, follow * (1 - left)]];
+      };
+      rig.add(skirt, L.dress || top, skirtW);
+    }
     {
       const c = capBetween(V3(0, nkY - 0.04 * h, 0), V3(0, nkY + 0.1 * h, 0.01), 0.048 * w, seg);
       rig.add(c.g, skin, p => p.y < nkY + 0.03 ? [[Bn.neck, 1]] : [[Bn.neck, 0.6], [Bn.head, 0.4]], c.m);
