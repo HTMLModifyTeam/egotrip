@@ -38,6 +38,19 @@ const rotationOf = (matrix, out) => out.setFromRotationMatrix(_rm.extractRotatio
 
 const headSurfaceZ = (x, y, R) => 0.98 * R * Math.sqrt(Math.max(0, 1 - (x / R) ** 2 - (y / (1.04 * R)) ** 2));
 
+const LID_RADII = Object.freeze(new THREE.Vector3(1.08, 1.2, 0.86));
+const LID_RADII_INV = Object.freeze(new THREE.Vector3(1 / LID_RADII.x, 1 / LID_RADII.y, 1 / LID_RADII.z));
+
+const _lidM = new THREE.Matrix4(), _lidE = new THREE.Euler();
+
+function poseLid(bone, angle, roll, scale) {
+  bone.matrix.makeScale(LID_RADII.x * scale, LID_RADII.y * scale, LID_RADII.z * scale)
+    .multiply(_lidM.makeRotationFromEuler(_lidE.set(angle, 0, roll)))
+    .multiply(_lidM.makeScale(LID_RADII_INV.x, LID_RADII_INV.y, LID_RADII_INV.z))
+    .setPosition(bone.position);
+  bone.matrixWorldNeedsUpdate = true;
+}
+
 const BROW_ANCHOR = Object.freeze({ x: 0.36, y: 0.36 });
 
 const BROW_SHAPE = Object.freeze([
@@ -244,8 +257,10 @@ export class Person {
       x: R * 0.36,
       r: R * 0.25
     };
-    mk('lidL', 5, [R * 0.36, ey, ez]);
-    mk('lidR', 5, [-R * 0.36, ey, ez]);
+    for (const lid of [mk('lidL', 5, [R * 0.36, ey, ez]), mk('lidR', 5, [-R * 0.36, ey, ez])]) {
+      lid.updateMatrix();
+      lid.matrixAutoUpdate = false;
+    }
     mk('eyeL', 5, [R * 0.36, ey, ez]);
     mk('eyeR', 5, [-R * 0.36, ey, ez]);
     const my = hc.y - R * 0.43,
@@ -489,8 +504,8 @@ export class Person {
       rig.add(G.sph(12, 8), L.eye || '#2a1a14', ie, M4([ec.x, ec.y - E.r * 0.05, ec.z + E.r * 0.52], 0, [E.r * 0.58, E.r * 0.66, E.r * 0.26]), 1);
       rig.add(G.sph(8, 6), '#ffffff', ie, M4([ec.x + E.r * 0.2, ec.y + E.r * 0.2, ec.z + E.r * 0.72], 0, [E.r * 0.17, E.r * 0.17, E.r * 0.08]), 1);
       const lid = new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-      rig.add(lid, skin, il, M4([ec.x, ec.y, ec.z], 0, [E.r * 1.08, E.r * 1.2, E.r * 0.8]), 1);
-      rig.add(G.tor(1, 0.08, 14, 5, Math.PI), L.lash || '#2a1a20', il, M4([ec.x, ec.y, ec.z], [Math.PI / 2, 0, 0], [E.r * 1.08 * (fem ? 1.04 : 1), E.r * 0.8, E.r * (fem ? 1.6 : 1.1)]), 1);
+      rig.add(lid, skin, il, M4([ec.x, ec.y, ec.z], 0, [E.r * LID_RADII.x, E.r * LID_RADII.y, E.r * LID_RADII.z]), 1);
+      rig.add(G.tor(1, 0.08, 14, 5, Math.PI), L.lash || '#2a1a20', il, M4([ec.x, ec.y, ec.z], [Math.PI / 2, 0, 0], [E.r * LID_RADII.x * (fem ? 1.04 : 1), E.r * LID_RADII.z, E.r * (fem ? 1.6 : 1.1)]), 1);
       const ib = Bn['brow' + s];
       for (const part of browGeometry(hc, sx, R, R * (L.browT || 0.05), detail.capSeg * 2, detail.capSeg + 2))
         rig.add(part, L.browColor || hair, ib, null, 1);
@@ -941,11 +956,9 @@ export class Person {
       b.rotation.set(0, 0, -sx * (f.browIn - (low ? Math.abs(f.skew) * 0.9 : 0)) * 0.3);
     }
     const lid = clamp(f.lid + this.blink * 1.3, -0.7, 1.05);
-    const lidAng = lid < 0 ? -0.45 + lid * 0.52 : -0.45 + lid * 1.85;
-    B[Bn.lidL].rotation.set(lidAng, 0, -0.08);
-    B[Bn.lidR].rotation.set(lidAng, 0, 0.08);
-    B[Bn.lidL].scale.setScalar(pop);
-    B[Bn.lidR].scale.setScalar(pop);
+    const lidAng = lid < 0 ? -0.52 + lid * 0.29 : Math.min(-0.52 + lid * 1.82, Math.PI / 2);
+    poseLid(B[Bn.lidL], lidAng, -0.08, pop);
+    poseLid(B[Bn.lidR], lidAng, 0.08, pop);
     B[Bn.ballL].scale.setScalar(pop);
     B[Bn.ballR].scale.setScalar(pop);
     const hb = B[Bn.head];
