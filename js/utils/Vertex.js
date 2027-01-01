@@ -51,6 +51,17 @@ export function glowPointsVC(items, size, opacity = 0.85) {
   return new THREE.Points(geo, m);
 }
 
+/**
+ * Creates a toon material with vertex colors and an optional outline.
+ *
+ * @param {Object} [o={}] - Material configuration options.
+ * @param {boolean} [o.soft=false] - Whether to use the soft toon gradient.
+ * @param {THREE.Side} [o.side=THREE.FrontSide] - The material's side rendering mode.
+ * @param {THREE.ColorRepresentation} [o.emissive] - The emissive color.
+ * @param {number} [o.emissiveIntensity=1] - The emissive intensity.
+ * @param {number} [o.outline=0.006] - The outline thickness.
+ * @returns {THREE.Material} The configured toon material with an outline.
+ */
 export function toonVC(o = {}) {
   const m = new THREE.MeshToonMaterial({
     vertexColors: true,
