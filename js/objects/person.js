@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Rig } from './rig.js';
 import { latheY } from '../utils/GeomUtils.js';
 import { HAND_POSE, BONE, NOW, PEOPLE } from '../data/data.js';
-import { FACES, PEOPLE_MAT } from '../data/faces.js';
+import { FACES, FACE_DEF, PEOPLE_MAT } from '../data/faces.js';
 import { clamp, damp, dampAngle, smooth01, smoothstep, lerp } from '../utils/Math.js';
 import { seeded, rand } from '../utils/Random.js';
 import { M4, V3 } from '../utils/Vector.js';
@@ -38,7 +38,7 @@ const rotationOf = (matrix, out) => out.setFromRotationMatrix(_rm.extractRotatio
 
 const headSurfaceZ = (x, y, R) => 0.98 * R * Math.sqrt(Math.max(0, 1 - (x / R) ** 2 - (y / (1.04 * R)) ** 2));
 
-const LID_RADII = Object.freeze(new THREE.Vector3(1.08, 1.2, 0.86));
+const LID_RADII = Object.freeze(new THREE.Vector3(1.08, 1.2, 0.66));
 const LID_RADII_INV = Object.freeze(new THREE.Vector3(1 / LID_RADII.x, 1 / LID_RADII.y, 1 / LID_RADII.z));
 
 const _lidM = new THREE.Matrix4(), _lidE = new THREE.Euler();
@@ -66,7 +66,7 @@ function browGeometry(center, sx, R, radius, segments, sides) {
   const curve = new THREE.CatmullRomCurve3(BROW_SHAPE.map(([x, y]) => new THREE.Vector3(
     center.x + sx * x * R,
     center.y + y * R,
-    center.z + headSurfaceZ(x * R, y * R, R) + radius * 0.5
+    center.z + headSurfaceZ(x * R, y * R, R) + radius * 0.9
   )));
   const taper = u => lerp(1.15, 0.55, u);
   const tube = new THREE.TubeGeometry(curve, segments, radius, sides, false);
@@ -125,7 +125,7 @@ const LOD = Object.freeze([
   { seg: 8, sphereSeg: 12, capSeg: 3, headRows: 11 }
 ]);
 
-const LIMB_BONES = ['upper', 'fore', 'hand', 'fing', 'index', 'thumb', 'thigh', 'shin', 'foot', 'brow', 'eye', 'corner'];
+const LIMB_BONES = ['lid', 'upper', 'fore', 'hand', 'fing', 'index', 'thumb', 'thigh', 'shin', 'foot', 'brow', 'eye', 'corner'];
 
 const limbIndices = side => Object.fromEntries(LIMB_BONES.map(name => [name, BONE[name + side]]));
 
@@ -201,8 +201,8 @@ export class Person {
       slump: 0,
       puff: 0
     };
-    this.face = Object.assign({}, FACES.calm);
-    this.faceT = Object.assign({}, FACES.calm);
+    this.face = Object.assign({}, FACE_DEF, FACES.calm);
+    this.faceT = Object.assign({}, FACE_DEF, FACES.calm);
     this.base = 'calm';
     this.curFace = 'calm';
     this.exUntil = 0;
@@ -266,7 +266,7 @@ export class Person {
     mk('browL', 5, [R * BROW_ANCHOR.x, hc.y + R * BROW_ANCHOR.y, hc.z + R * 0.88]);
     mk('browR', 5, [-R * BROW_ANCHOR.x, hc.y + R * BROW_ANCHOR.y, hc.z + R * 0.88]);
     const ey = hc.y + R * 0.06,
-      ez = hc.z + R * 0.8;
+      ez = hc.z + R * 0.855;
     this.eyeP = {
       y: ey,
       z: ez,
@@ -313,6 +313,13 @@ export class Person {
     mk('ballL', BONE.head, [R * 0.36, ey, ez]);
     mk('ballR', BONE.head, [-R * 0.36, ey, ez]);
     mk('tongue', BONE.head, [0, my, mz]);
+    this.lowerLids = {};
+    for (const s of PERSON_SIDES) {
+      const lid = mk('lowerLid' + s, BONE.head, [sideSign(s) * R * 0.36, ey, ez]);
+      lid.updateMatrix();
+      lid.matrixAutoUpdate = false;
+      this.lowerLids[s] = B.length - 1;
+    }
     this.root.add(B[0]);
     B[0].updateMatrixWorld(true);
     this.restW = B.map(b => new THREE.Vector3().setFromMatrixPosition(b.matrixWorld));
@@ -515,20 +522,23 @@ export class Person {
     }, M4([hc.x, hc.y - R * 0.38, hc.z + R * 0.13], 0, [R * (L.jawW || 0.86), R * 0.66, R * 0.84]));
     for (const sx of [1, -1]) rig.add(G.sph(10, 8), shadeHex(skin, 0.94), hb, M4([hc.x + sx * R * 0.97, hc.y - R * 0.08, hc.z - R * 0.05], [0, sx * 0.3, 0], [R * 0.13, R * 0.22, R * 0.09]));
     const ns = L.nose || 1;
+    rig.add(limbGeometry(V3(hc.x, hc.y + R * 0.03, hc.z + R * 0.92), V3(hc.x, hc.y - R * 0.14, hc.z + R * 0.98), R * 0.045 * ns, R * 0.08 * ns, 10, 4), shadeHex(skin, 0.98), hb);
     rig.add(G.sph(12, 10), shadeHex(skin, 0.97), hb, M4([hc.x, hc.y - R * 0.16, hc.z + R * 0.96], [0.2, 0, 0], [R * 0.12 * ns, R * 0.13 * ns, R * 0.13 * ns]));
     if (L.blush !== false)
-      for (const sx of [1, -1]) rig.add(G.sph(10, 6), mixHex(skin, '#ff7a8a', 0.35), hb, M4([hc.x + sx * R * 0.55, hc.y - R * 0.3, hc.z + R * 0.74], [0, sx * 0.6, 0], [R * 0.16, R * 0.1, R * 0.05]), 1);
+      for (const sx of [1, -1]) rig.add(G.sph(10, 6), mixHex(skin, '#ff7a8a', 0.25), hb, M4([hc.x + sx * R * 0.55, hc.y - R * 0.3, hc.z + R * 0.74], [0, sx * 0.6, 0], [R * 0.16, R * 0.1, R * 0.05]), 1);
     const E = this.eyeP;
     for (const s of PERSON_SIDES) {
       const sx = sideSign(s),
         ie = Bn['eye' + s],
         il = Bn['lid' + s];
       const ec = V3(hw.x + sx * E.x, hw.y + E.y, hw.z + E.z);
-      rig.add(G.sph(14, 10), '#ffffff', Bn['ball' + s], M4([ec.x, ec.y, ec.z], 0, [E.r, E.r * 1.12, E.r * 0.7]), 1);
-      rig.add(G.sph(12, 8), L.eye || '#2a1a14', ie, M4([ec.x, ec.y - E.r * 0.05, ec.z + E.r * 0.52], 0, [E.r * 0.58, E.r * 0.66, E.r * 0.26]), 1);
-      rig.add(G.sph(8, 6), '#ffffff', ie, M4([ec.x + E.r * 0.2, ec.y + E.r * 0.2, ec.z + E.r * 0.72], 0, [E.r * 0.17, E.r * 0.17, E.r * 0.08]), 1);
+      rig.add(G.sph(14, 10), '#ffffff', Bn['ball' + s], M4([ec.x, ec.y, ec.z], 0, [E.r, E.r * 1.12, E.r * 0.5]), 1);
+      rig.add(G.sph(12, 8), L.eye || '#2a1a14', ie, M4([ec.x, ec.y - E.r * 0.05, ec.z + E.r * 0.41], 0, [E.r * 0.58, E.r * 0.66, E.r * 0.18]), 1);
+      rig.add(G.sph(8, 6), '#ffffff', ie, M4([ec.x + E.r * 0.2, ec.y + E.r * 0.2, ec.z + E.r * 0.575], 0, [E.r * 0.17, E.r * 0.17, E.r * 0.05]), 1);
       const lid = new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2);
       rig.add(lid, skin, il, M4([ec.x, ec.y, ec.z], 0, [E.r * LID_RADII.x, E.r * LID_RADII.y, E.r * LID_RADII.z]), 1);
+      const lowerLid = new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, Math.PI / 2, Math.PI / 2);
+      rig.add(lowerLid, skin, this.lowerLids[s], M4([ec.x, ec.y, ec.z], 0, [E.r * LID_RADII.x, E.r * LID_RADII.y, E.r * LID_RADII.z]), 1);
       rig.add(G.tor(1, 0.08, 14, 5, Math.PI), L.lash || '#2a1a20', il, M4([ec.x, ec.y, ec.z], [Math.PI / 2, 0, 0], [E.r * LID_RADII.x * (fem ? 1.04 : 1), E.r * LID_RADII.z, E.r * (fem ? 1.6 : 1.1)]), 1);
       const ib = Bn['brow' + s];
       for (const part of browGeometry(hc, sx, R, R * (L.browT || 0.05), detail.capSeg * 2, detail.capSeg + 2))
@@ -573,9 +583,9 @@ export class Person {
     if (L.goatee) rig.add(G.sph(12, 8), L.beardColor || hair, Bn.jaw, M4([hc.x, hc.y - R * 0.82, hc.z + R * 0.66], 0, [R * 0.17, R * 0.2, R * 0.14]));
     if (L.glasses && !L.movableGlasses) {
       for (const sx of [1, -1]) {
-        rig.add(G.tor(1, 0.11, 18, 6), L.glasses, hb, M4([hw.x + sx * E.x, hw.y + E.y - E.r * 0.05, hw.z + E.z + E.r * 0.62], 0, [E.r * 1.4, E.r * 1.15, E.r]), 1);
+        rig.add(G.tor(1, 0.11, 18, 6), L.glasses, hb, M4([hw.x + sx * E.x, hw.y + E.y - E.r * 0.05, hw.z + E.z + E.r * 0.75], 0, [E.r * 1.4, E.r * 1.15, E.r]), 1);
         const y = hw.y + E.y;
-        const hinge = V3(hw.x + sx * (E.x + E.r * 1.4), y, hw.z + E.z + E.r * 0.62);
+        const hinge = V3(hw.x + sx * (E.x + E.r * 1.4), y, hw.z + E.z + E.r * 0.75);
         const temple = V3(hw.x + sx * R * 1.01, y, hw.z + E.z - R * 0.25);
         const ear = V3(hw.x + sx * R * 1.04, y - R * 0.08, hc.z - R * 0.08);
         for (const [from, to] of [[hinge, temple], [temple, ear]]) rig.add(limbGeometry(from, to, R * 0.03, R * 0.03, 6, 2), L.glasses, hb, null, 1);
@@ -742,7 +752,7 @@ export class Person {
   express(k, dur = 1.5) {
     const E = FACES[k];
     if (!E) return;
-    Object.assign(this.faceT, E);
+    Object.assign(this.faceT, FACE_DEF, E);
     this.exUntil = dur > 0 ? NOW.t + dur : 0;
     this.curFace = k;
   }
@@ -750,7 +760,7 @@ export class Person {
     if (this.base === k) return;
     this.base = k;
     if (!this.exUntil) {
-      Object.assign(this.faceT, FACES[k] || FACES.calm);
+      Object.assign(this.faceT, FACE_DEF, FACES[k] || FACES.calm);
       this.curFace = k;
     }
   }
@@ -791,7 +801,7 @@ export class Person {
       h = this.h;
     if (this.exUntil && t > this.exUntil) {
       this.exUntil = 0;
-      Object.assign(this.faceT, FACES[this.base] || FACES.calm);
+      Object.assign(this.faceT, FACE_DEF, FACES[this.base] || FACES.calm);
       this.curFace = this.base;
     }
     for (const k in this.face) this.face[k] = damp(this.face[k], this.faceT[k], 12, dt);
@@ -980,14 +990,21 @@ export class Person {
       const up = f.brow + sx * f.skew * 0.6, low = sx * f.skew < 0;
       const dy = up * R * 0.12 + (pop - 1) * R * 0.5;
       const ax = R * BROW_ANCHOR.x, ay = R * BROW_ANCHOR.y;
-      const dz = headSurfaceZ(ax, ay + dy, R) - headSurfaceZ(ax, ay, R) + (pop - 1) * R * 0.12;
+      const dz = headSurfaceZ(ax, ay + dy, R) - headSurfaceZ(ax, ay, R) + Math.max(0, -dy) * 0.5 + (pop - 1) * R * 0.12;
       b.position.set(r0.x - hw.x, r0.y - hw.y + dy, r0.z - hw.z + dz);
       b.rotation.set(0, 0, -sx * (f.browIn - (low ? Math.abs(f.skew) * 0.9 : 0)) * 0.3);
     }
     const lid = clamp(f.lid + this.blink * 1.3, -0.7, 1.05);
-    const lidAng = lid < 0 ? -0.52 + lid * 0.29 : Math.min(-0.52 + lid * 1.82, Math.PI / 2);
-    poseLid(B[Bn.lidL], lidAng, -0.08, pop);
-    poseLid(B[Bn.lidR], lidAng, 0.08, pop);
+    const cheer = clamp(f.smile, 0, 1);
+    const closed = smooth01(clamp(lid / 0.85, 0, 1)), widened = Math.max(0, -lid);
+    const meet = 0.38 - cheer * 0.66;
+    const upperAng = lerp(-0.52 - widened * 0.29, meet, closed);
+    const lowerAng = lerp(0.95 - cheer * 0.3 + widened * 0.25, meet, closed);
+    for (const s of PERSON_SIDES) {
+      const roll = -sideSign(s) * 0.08;
+      poseLid(B[this.limbs[s].lid], upperAng, roll, pop);
+      poseLid(B[this.lowerLids[s]], lowerAng, roll, pop);
+    }
     B[Bn.ballL].scale.setScalar(pop);
     B[Bn.ballR].scale.setScalar(pop);
     const hb = B[Bn.head];
@@ -1035,7 +1052,7 @@ export class Person {
     const tgk = smoothstep(0.35, 0.9, open) + 1e-4;
     tg.position.set(0, cy - inH + R * 0.075 * tgk * 0.75, mp.z + drop * 0.06 - inH * sinT);
     tg.scale.set(wx * tgk, tgk, tgk);
-    const jr = this.restW[Bn.jaw], jd = drop * 2 * 0.82;
+    const jr = this.restW[Bn.jaw], jd = drop * 1.1;
     B[Bn.jaw].position.set(jr.x - hw.x, jr.y - hw.y - jd, jr.z - hw.z - jd * 0.18);
     B[Bn.jaw].rotation.set(open * 0.08, 0, 0);
   }
