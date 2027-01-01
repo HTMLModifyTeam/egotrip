@@ -32,6 +32,44 @@ const G = {
 
 const _pv1 = new THREE.Vector3(), _pv2 = new THREE.Vector3(), _pv3 = new THREE.Vector3(), _pv4 = new THREE.Vector3(), _pv5 = new THREE.Vector3();
 const _pq1 = new THREE.Quaternion(), _pq2 = new THREE.Quaternion(), _pq3 = new THREE.Quaternion();
+const _rm = new THREE.Matrix4();
+
+const rotationOf = (matrix, out) => out.setFromRotationMatrix(_rm.extractRotation(matrix));
+
+const headSurfaceZ = (x, y, R) => 0.98 * R * Math.sqrt(Math.max(0, 1 - (x / R) ** 2 - (y / (1.04 * R)) ** 2));
+
+const BROW_ANCHOR = Object.freeze({ x: 0.36, y: 0.36 });
+
+const BROW_SHAPE = Object.freeze([
+  [0.17, 0.35],
+  [0.28, 0.392],
+  [0.43, 0.41],
+  [0.56, 0.366]
+]);
+
+function browGeometry(center, sx, R, radius, segments, sides) {
+  const curve = new THREE.CatmullRomCurve3(BROW_SHAPE.map(([x, y]) => new THREE.Vector3(
+    center.x + sx * x * R,
+    center.y + y * R,
+    center.z + headSurfaceZ(x * R, y * R, R) + radius * 0.5
+  )));
+  const taper = u => lerp(1.25, 0.55, u);
+  const tube = new THREE.TubeGeometry(curve, segments, radius, sides, false);
+  const p = tube.attributes.position, v = new THREE.Vector3();
+  for (let i = 0; i <= segments; i++) {
+    const u = i / segments, mid = curve.getPointAt(u);
+    for (let j = 0; j <= sides; j++) {
+      const k = i * (sides + 1) + j;
+      v.fromBufferAttribute(p, k).sub(mid).multiplyScalar(taper(u)).add(mid);
+      p.setXYZ(k, v.x, v.y, v.z);
+    }
+  }
+  const caps = [0, 1].map(u => {
+    const r = radius * taper(u), end = curve.getPointAt(u);
+    return new THREE.SphereGeometry(r, sides, 4).translate(end.x, end.y, end.z);
+  });
+  return [tube, ...caps];
+}
 
 function capBetween(a, b, rad, seg = 12) {
   const d = _pv1.copy(b).sub(a), len = d.length();
@@ -137,6 +175,7 @@ export class Person {
     this.face = Object.assign({}, FACES.calm);
     this.faceT = Object.assign({}, FACES.calm);
     this.base = 'calm';
+    this.curFace = 'calm';
     this.exUntil = 0;
     this.blink = 0;
     this.blinkT = rand(1, 4);
@@ -195,8 +234,8 @@ export class Person {
     mk('head', 4, P.head);
     const hc = this.headC = new THREE.Vector3(0, R * 0.78, 0.012);
     mk('jaw', 5, [0, hc.y - R * 0.35, hc.z + R * 0.2]);
-    mk('browL', 5, [R * 0.36, hc.y + R * 0.36, hc.z + R * 0.88]);
-    mk('browR', 5, [-R * 0.36, hc.y + R * 0.36, hc.z + R * 0.88]);
+    mk('browL', 5, [R * BROW_ANCHOR.x, hc.y + R * BROW_ANCHOR.y, hc.z + R * 0.88]);
+    mk('browR', 5, [-R * BROW_ANCHOR.x, hc.y + R * BROW_ANCHOR.y, hc.z + R * 0.88]);
     const ey = hc.y + R * 0.06,
       ez = hc.z + R * 0.8;
     this.eyeP = {
@@ -452,8 +491,9 @@ export class Person {
       const lid = new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2);
       rig.add(lid, skin, il, M4([ec.x, ec.y, ec.z], 0, [E.r * 1.08, E.r * 1.2, E.r * 0.8]), 1);
       rig.add(G.tor(1, 0.08, 14, 5, Math.PI), L.lash || '#2a1a20', il, M4([ec.x, ec.y, ec.z], [Math.PI / 2, 0, 0], [E.r * 1.08 * (fem ? 1.04 : 1), E.r * 0.8, E.r * (fem ? 1.6 : 1.1)]), 1);
-      const ib = Bn['brow' + s], bwp = this.restW[ib];
-      capsule(V3(bwp.x - sx * R * 0.14, bwp.y - R * 0.01, bwp.z), V3(bwp.x + sx * R * 0.14, bwp.y + R * 0.015, bwp.z - R * 0.03), R * (L.browT || 0.05), L.browColor || hair, ib, 8, 1);
+      const ib = Bn['brow' + s];
+      for (const part of browGeometry(hc, sx, R, R * (L.browT || 0.05), detail.capSeg * 2, detail.capSeg + 2))
+        rig.add(part, L.browColor || hair, ib, null, 1);
     }
     {
       const mp = this.mouthP,
@@ -685,6 +725,7 @@ export class Person {
     A.mode = 'rest';
     A.hand = hand;
     A.q = null;
+    A.has = false;
   }
 
   local(x, y, z, out = new THREE.Vector3()) {
@@ -763,7 +804,7 @@ export class Person {
     B[Bn.clavR].updateWorldMatrix(false, false);
     const hp = _pv1.setFromMatrixPosition(B[Bn.neck].matrixWorld);
     const rel = _pv2.copy(c.look).sub(hp);
-    _pq1.setFromRotationMatrix(B[Bn.chest].matrixWorld).invert();
+    rotationOf(B[Bn.chest].matrixWorld, _pq1).invert();
     rel.applyQuaternion(_pq1);
     let yaw = Math.atan2(rel.x, rel.z),
       pitch = -Math.atan2(rel.y, Math.hypot(rel.x, rel.z));
@@ -808,8 +849,8 @@ export class Person {
       const tgt = this.local(fx, fy, fz, _pv3);
       const pole = this.local(fx * 1.1, this.restW[bones.shin].y + 0.3, 1.5, _pv4);
       this.ik2(bones.thigh, bones.shin, tgt, pole, this.P.thighLen, this.P.shinLen);
-      _pq2.setFromRotationMatrix(B[bones.shin].matrixWorld).invert();
-      _pq3.setFromRotationMatrix(this.root.matrixWorld);
+      rotationOf(B[bones.shin].matrixWorld, _pq2).invert();
+      rotationOf(this.root.matrixWorld, _pq3);
       B[bones.foot].quaternion.copy(_pq2.multiply(_pq3));
     }
   }
@@ -839,7 +880,7 @@ export class Person {
     const pole = A.has ? A.pole : this.local(sx * 0.7, 0.9, -0.6, _pv4);
     this.ik2(iu, iff, A.cur, pole, this.P.upperLen, this.P.foreLen, true);
     if (A.q) {
-      _pq2.setFromRotationMatrix(B[iff].matrixWorld).invert();
+      rotationOf(B[iff].matrixWorld, _pq2).invert();
       B[ih].quaternion.copy(_pq2.multiply(_pq3.copy(A.q)));
     } else B[ih].rotation.set(0.15, 0, 0);
   }
@@ -883,7 +924,7 @@ export class Person {
     const X = K.X.copy(ax).addScaledVector(Y, -ax.dot(Y)).normalize();
     const Z = K.Z.crossVectors(X, Y);
     K.qw.setFromRotationMatrix(K.m.makeBasis(X, Y, Z));
-    K.qp.setFromRotationMatrix(bone.parent.matrixWorld);
+    rotationOf(bone.parent.matrixWorld, K.qp);
     bone.quaternion.copy(K.qp.invert().multiply(K.qw));
   }
 
@@ -893,7 +934,10 @@ export class Person {
     for (const s of PERSON_SIDES) {
       const sx = sideSign(s), b = B[this.limbs[s].brow], r0 = this.restW[this.limbs[s].brow];
       const up = f.brow + sx * f.skew * 0.6, low = sx * f.skew < 0;
-      b.position.set(r0.x - hw.x, r0.y - hw.y + up * R * 0.12 + (pop - 1) * R * 0.5, r0.z - hw.z + (pop - 1) * R * 0.12);
+      const dy = up * R * 0.12 + (pop - 1) * R * 0.5;
+      const ax = R * BROW_ANCHOR.x, ay = R * BROW_ANCHOR.y;
+      const dz = headSurfaceZ(ax, ay + dy, R) - headSurfaceZ(ax, ay, R) + (pop - 1) * R * 0.12;
+      b.position.set(r0.x - hw.x, r0.y - hw.y + dy, r0.z - hw.z + dz);
       b.rotation.set(0, 0, -sx * (f.browIn - (low ? Math.abs(f.skew) * 0.9 : 0)) * 0.3);
     }
     const lid = clamp(f.lid + this.blink * 1.3, -0.7, 1.05);
@@ -908,7 +952,7 @@ export class Person {
     hb.updateWorldMatrix(true, false);
     const ep = _pv1.setFromMatrixPosition(hb.matrixWorld);
     const d = _pv2.copy(this.c.look).sub(ep);
-    _pq1.setFromRotationMatrix(hb.matrixWorld).invert();
+    rotationOf(hb.matrixWorld, _pq1).invert();
     d.applyQuaternion(_pq1);
     let ey = clamp(Math.atan2(d.x, d.z), -0.5, 0.5), epc = clamp(-Math.atan2(d.y, Math.hypot(d.x, d.z)), -0.35, 0.3);
     const quake = clamp((0.8 - f.pupil) / 0.3, 0, 1);
